@@ -212,6 +212,41 @@ scenario_multitenant_discovery() {
   expect_out "Auto-discovered 2 database(s): control tenant_alpha"
 }
 
+scenario_multitenant_rls_guard() {
+  load_multitenant_fixture
+  fresh_backup_dir
+  multitenant_env
+  export BACKUP_LAYOUT="period"
+  local beta
+  run_backup
+  expect_rc 0 "every RLS table has backup_reads_all"
+  beta="$(only_file "${BACKUP_DIR}/last" 'tenant_beta-[0-9]*.dump.gpg')"
+  # A table with row-level security and no full-read policy for app_backup.
+  psql_su -d tenant_beta -c "SET ROLE app_owner" \
+    -c "CREATE TABLE public.audit_gap (id text PRIMARY KEY, branch_no smallint NOT NULL)" \
+    -c "ALTER TABLE public.audit_gap ENABLE ROW LEVEL SECURITY"
+  sleep 1
+  BACKUP_RLS_GUARD="FALSE" run_backup
+  expect_rc 0 "without the guard the short dump goes unnoticed"
+  sleep 1
+  run_backup
+  expect_rc 1 "an RLS table without backup_reads_all"
+  expect_out "❌ tenant_beta: row-level security without a full-read policy for app_backup: public.audit_gap. Previous dump kept."
+  expect_out "Backup created: ${BACKUP_DIR}/last/tenant_alpha-"
+  expect_count "${BACKUP_DIR}/last" 'tenant_beta-[0-9]*.dump.gpg' 2
+  # Give it the policy; then a restrictive policy that reaches app_backup through PUBLIC.
+  psql_su -d tenant_beta -c "SET ROLE app_owner" \
+    -c "CREATE POLICY backup_reads_all ON public.audit_gap FOR SELECT TO app_backup USING (true)"
+  psql_su -d tenant_alpha -c "SET ROLE app_owner" \
+    -c "CREATE POLICY cut ON public.audit_event AS RESTRICTIVE FOR SELECT TO PUBLIC USING (branch_no > 0)"
+  sleep 1
+  run_backup
+  expect_rc 1 "a restrictive policy reaching app_backup"
+  expect_out "❌ tenant_alpha: a restrictive policy limits app_backup's reads: public.audit_event. Previous dump kept."
+  expect_no_out "❌ tenant_beta"
+  [ -e "${beta}" ] || fail "tenant_beta's first dump disappeared"
+}
+
 main() {
   local names=("$@") name
   if [ "${#names[@]}" -eq 0 ] || [ "${names[0]}" = "all" ]; then
