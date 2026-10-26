@@ -211,9 +211,8 @@ send_to_telegram() {
       curl_args+=(-F "message_thread_id=${TELEGRAM_THREAD_ID}")
     fi
 
-    local response
-    response=$(curl -s -X POST "${TELEGRAM_API_URL}/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
-      "${curl_args[@]}")
+    local response curl_rc=0
+    response=$(telegram_api sendDocument -X POST "${curl_args[@]}") || curl_rc=$?
 
     if echo "${response}" | grep -q '"ok":true'; then
       sent=$((sent + 1))
@@ -226,7 +225,7 @@ send_to_telegram() {
       local message_id
       message_id=$(echo "${response}" | grep -o '"message_id":[0-9]*' | head -1 | cut -d':' -f2)
       if [ -n "${message_id}" ]; then
-        curl -s -X POST "${TELEGRAM_API_URL}/bot${TELEGRAM_BOT_TOKEN}/editMessageCaption" \
+        telegram_api editMessageCaption -X POST \
           -F "chat_id=${chat_id}" \
           -F "message_id=${message_id}" \
           -F "caption=${caption}"$'\n'"🔖 Restore ID: ${message_id}" \
@@ -235,6 +234,9 @@ send_to_telegram() {
     else
       local error_desc
       error_desc=$(echo "${response}" | grep -o '"description":"[^"]*"' | cut -d'"' -f4)
+      if [ "${curl_rc}" -eq 28 ]; then
+        error_desc="timed out after ${TELEGRAM_TIMEOUT} s"
+      fi
       echo "⚠️ Failed to send backup to Telegram chat ${chat_id}: ${error_desc:-unknown error}." >&2
     fi
   done
@@ -247,6 +249,17 @@ send_to_telegram() {
   if [ -d "${file}" ]; then
     rm -f "${send_file}"
   fi
+}
+
+# One Bot API request: telegram_api <method> [curl args...]. The URL (it holds the
+# bot token) goes to curl on stdin, so it never shows in the process list; a
+# connect timeout and TELEGRAM_TIMEOUT bound a stalled Telegram. Prints the
+# response body and returns curl's exit code (28 = timed out).
+telegram_api() {
+  local method="$1"
+  shift
+  printf 'url = "%s/bot%s/%s"\n' "${TELEGRAM_API_URL}" "${TELEGRAM_BOT_TOKEN}" "${method}" |
+    curl -s --connect-timeout 30 --max-time "${TELEGRAM_TIMEOUT}" --config - "$@"
 }
 
 # Send a text message to Telegram
@@ -268,7 +281,7 @@ send_telegram_message() {
     if [ "${single_chat}" = "true" ] && [ -n "${TELEGRAM_THREAD_ID}" ]; then
       curl_args+=(-d "message_thread_id=${TELEGRAM_THREAD_ID}")
     fi
-    curl -s --fail -X POST "${TELEGRAM_API_URL}/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+    telegram_api sendMessage --fail -X POST \
       "${curl_args[@]}" > /dev/null 2>&1 || true
   done
 }

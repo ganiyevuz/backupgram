@@ -212,6 +212,7 @@ check.
 | `TELEGRAM_UPLOAD_METHOD` | `smart` | Backup-file transport: `smart` (auto by size), `botapi` (always Bot API via `curl`), or `mtproto` (always the bundled binary; uses your `TELEGRAM_API_ID`/`TELEGRAM_API_HASH` or the shared default) |
 | `TELEGRAM_NOTIFY_ON` | `all` | When to send notifications: `all`, `failure`, `success`, `none` |
 | `TELEGRAM_API_URL` | `https://api.telegram.org` | Bot API base URL. A custom (self-hosted) URL bypasses the 50 MB document limit check |
+| `TELEGRAM_TIMEOUT` | `600` | Seconds one Bot API request may take (a whole number, 1 to 999999999). A request that runs out of time counts as a failed delivery; the backup stays saved locally. Raise it for a slow link or a large file sent through a self-hosted Bot API server |
 | `PROJECT_NAME` | `""` | Label included in Telegram captions and alerts |
 
 Backup files under 50 MB are sent as documents via the Bot API. Larger files

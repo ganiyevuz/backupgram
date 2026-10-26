@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Image tags track the bundled PostgreSQL major version (15–18); project releases
 are tagged separately using CalVer (`YYYY.M.PATCH`).
 
+## [Unreleased]
+
+### Added
+- `TELEGRAM_TIMEOUT` (default `600`): the seconds one Telegram Bot API request may
+  take. A `sendDocument` that runs out of time logs `timed out after <n> s` and the
+  backup stays saved locally.
+
+### Fixed
+- The bot token no longer appears in `curl`'s command line (`ps`, `docker top`) while
+  a backup is sent: the Bot API calls pass the URL on standard input.
+- The Bot API calls had no time limit, so a stalled Telegram could hold a backup run
+  (and its lock) for a long time. They now have a 30 s connect limit and
+  `TELEGRAM_TIMEOUT`.
+
 ## [2026.10.0] - 2026-10-01
 
 ### Breaking

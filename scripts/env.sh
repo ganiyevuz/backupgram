@@ -167,6 +167,14 @@ case "${TELEGRAM_UPLOAD_METHOD}" in
 esac
 export TELEGRAM_UPLOAD_METHOD
 
+# Seconds allowed for one Bot API request (1 to 9 ASCII digits, not all zeros).
+TELEGRAM_TIMEOUT="${TELEGRAM_TIMEOUT:-600}"
+if ! [[ "${TELEGRAM_TIMEOUT}" =~ ^[0123456789]{1,9}$ && "${TELEGRAM_TIMEOUT}" =~ [123456789] ]]; then
+  echo "❌ TELEGRAM_TIMEOUT must be a whole number of seconds from 1 to 999999999 (got '${TELEGRAM_TIMEOUT}')." >&2
+  exit 1
+fi
+export TELEGRAM_TIMEOUT
+
 # Split comma-separated chat ids into a space-separated list for fan-out delivery.
 TELEGRAM_CHAT_IDS="${TELEGRAM_CHAT_ID//,/ }"
 
