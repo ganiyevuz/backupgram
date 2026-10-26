@@ -14,6 +14,9 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
   backup stays saved locally.
 
 ### Fixed
+- With a self-hosted Bot API server, raise `TELEGRAM_TIMEOUT` (for example to `3600`)
+  for large files: the server answers only after its own upload, and the default 600 s
+  can cut off a 2 GB file. The large-files example sets it.
 - The bot token no longer appears in `curl`'s command line (`ps`, `docker top`) while
   a backup is sent: the Bot API calls pass the URL on standard input.
 - The Bot API calls had no time limit, so a stalled Telegram could hold a backup run

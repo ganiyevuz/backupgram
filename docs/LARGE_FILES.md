@@ -24,7 +24,7 @@ See [`examples/docker-compose.large-files-mtproto.yml`](https://github.com/ganiy
 
 ## Route B — Self-hosted Bot API server
 
-Run the official `telegram-bot-api` daemon as a sidecar and point `TELEGRAM_API_URL` at it. The existing `curl` path then handles files up to 2 GB unchanged. This is heavier (an extra service + volume) but keeps everything on the Bot API. The sidecar is an upstream image, so it needs its own `api_id`/`api_hash` — the image's shared default applies only to the built-in MTProto uploader in Route A.
+Run the official `telegram-bot-api` daemon as a sidecar and point `TELEGRAM_API_URL` at it. The existing `curl` path then handles files up to 2 GB. The local server answers only after its own upload to Telegram, so raise `TELEGRAM_TIMEOUT` (for example to `3600`) for large files: the default 600 s would cut off a 2 GB upload on a link slower than about 29 Mbit/s. This is heavier (an extra service + volume) but keeps everything on the Bot API. The sidecar is an upstream image, so it needs its own `api_id`/`api_hash` — the image's shared default applies only to the built-in MTProto uploader in Route A.
 
 See [`examples/docker-compose.large-files-server.yml`](https://github.com/ganiyevuz/backupgram/blob/main/examples/docker-compose.large-files-server.yml).
 
