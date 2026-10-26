@@ -16,7 +16,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && curl -fsSL "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/prometheus-${PROMETHEUS_VERSION}.linux-${TARGETARCH}.tar.gz" \
        | tar -xz -C /usr/local/bin --strip-components=1 "prometheus-${PROMETHEUS_VERSION}.linux-${TARGETARCH}/promtool" \
-    && curl -fsSL "https://github.com/prodrigestivill/go-cron/releases/download/${GOCRONVER}/go-cron-linux-${TARGETARCH}.gz" \
+    && curl -fsSL "https://github.com/prodrigestivill/go-cron/releases/download/${GOCRONVER}/go-cron-linux-${TARGETARCH}-static.gz" \
        | gunzip > /usr/local/bin/go-cron \
     && chmod a+x /usr/local/bin/go-cron
 COPY --from=s3sync /out/s3-sync /usr/local/bin/s3-sync
