@@ -56,6 +56,8 @@ services:
       TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID}"
       # Point at the sidecar's local Bot API server (raises the 50 MB cap to 2 GB).
       TELEGRAM_API_URL: "http://telegram-bot-api:8081"
+      # The sidecar answers after its own upload to Telegram: allow a large file time (seconds).
+      TELEGRAM_TIMEOUT: "3600"
 
       PROJECT_NAME: "Production Database"
     volumes:

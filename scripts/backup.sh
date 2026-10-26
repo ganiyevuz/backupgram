@@ -211,8 +211,9 @@ send_to_telegram() {
       curl_args+=(-F "message_thread_id=${TELEGRAM_THREAD_ID}")
     fi
 
-    local response curl_rc=0
-    response=$(telegram_api sendDocument -X POST "${curl_args[@]}") || curl_rc=$?
+    local response curl_rc=0 started=${SECONDS}
+    # exit inside $(...) so the ERR trap is not left to bash's version-specific handling
+    response=$(telegram_api sendDocument -X POST "${curl_args[@]}" || exit $?) || curl_rc=$?
 
     if echo "${response}" | grep -q '"ok":true'; then
       sent=$((sent + 1))
@@ -235,7 +236,12 @@ send_to_telegram() {
       local error_desc
       error_desc=$(echo "${response}" | grep -o '"description":"[^"]*"' | cut -d'"' -f4)
       if [ "${curl_rc}" -eq 28 ]; then
-        error_desc="timed out after ${TELEGRAM_TIMEOUT} s"
+        # 28 is also the 30 s connect limit (or DNS) running out
+        if [ $((SECONDS - started)) -ge "${TELEGRAM_TIMEOUT}" ]; then
+          error_desc="timed out after ${TELEGRAM_TIMEOUT} s"
+        else
+          error_desc="could not connect within 30 s"
+        fi
       fi
       echo "⚠️ Failed to send backup to Telegram chat ${chat_id}: ${error_desc:-unknown error}." >&2
     fi
