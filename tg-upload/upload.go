@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gotd/td/crypto"
+	"github.com/gotd/td/session"
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/message"
 	"github.com/gotd/td/telegram/message/styling"
@@ -75,13 +76,17 @@ func runUpload(ctx context.Context, args []string) error {
 	// was still running: without the `finished` check below that reported a partial
 	// upload as a success (exit 0, nothing sent). A session that ends early is retried
 	// with a new connection; a big file then resumes from the parts Telegram confirmed.
+	// The session (auth key and login) lives in memory for the whole run and is shared
+	// by every connection, so a reconnect does not log the bot in again: Telegram
+	// limits bot logins and answers too many with FLOOD_WAIT on the login itself.
+	storage := new(session.StorageMemory)
 	var inputFile tg.InputFileClass
 	var lastErr error
-	for session := 1; session <= maxSessions; session++ {
+	for attempt := 1; attempt <= maxSessions; attempt++ {
 		finished, sendErr := false, error(nil)
-		client := telegram.NewClient(apiID, apiHash, telegram.Options{})
+		client := telegram.NewClient(apiID, apiHash, telegram.Options{SessionStorage: storage})
 		runErr := client.Run(ctx, func(ctx context.Context) error {
-			if _, err := client.Auth().Bot(ctx, botToken); err != nil {
+			if err := ensureBotAuth(ctx, client, botToken); err != nil {
 				return fmt.Errorf("bot auth: %w", err)
 			}
 			api := tg.NewClient(client)
@@ -126,7 +131,7 @@ func runUpload(ctx context.Context, args []string) error {
 		if big != nil {
 			left = fmt.Sprintf("%d of %d parts", big.remaining(), big.total)
 		}
-		fmt.Fprintf(os.Stderr, "tg-upload: ⚠️ session %d/%d ended early (%v); reconnecting to send the remaining %s\n", session, maxSessions, runErr, left)
+		fmt.Fprintf(os.Stderr, "tg-upload: ⚠️ session %d/%d ended early (%v); reconnecting to send the remaining %s\n", attempt, maxSessions, runErr, left)
 		if err := sleepCtx(ctx, sessionPause); err != nil {
 			return lastErr
 		}
@@ -138,6 +143,32 @@ const (
 	maxSessions  = 6               // connections per upload, the first included
 	sessionPause = 3 * time.Second // pause before reconnecting
 )
+
+// maxLoginWait is the longest FLOOD_WAIT on the bot login that is waited out; a longer
+// one ends the upload (the backup stays saved locally).
+const maxLoginWait = 20 * time.Minute
+
+// ensureBotAuth logs the bot in unless the shared session already is, waiting out a
+// FLOOD_WAIT on the login of up to maxLoginWait.
+func ensureBotAuth(ctx context.Context, client *telegram.Client, botToken string) error {
+	if status, err := client.Auth().Status(ctx); err == nil && status.Authorized {
+		return nil
+	}
+	for {
+		_, err := client.Auth().Bot(ctx, botToken)
+		if err == nil {
+			return nil
+		}
+		wait, isFlood := tgerr.AsFloodWait(err)
+		if !isFlood || wait > maxLoginWait {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "tg-upload: ⏳ Telegram asks to wait %s before the bot logs in again (FLOOD_WAIT); waiting\n", wait)
+		if err := sleepCtx(ctx, wait+time.Second); err != nil {
+			return err
+		}
+	}
+}
 
 // retryableSession reports whether a session that ended before the file was sent is
 // worth a new connection: anything but a Telegram error below 500 (a bad request, an
