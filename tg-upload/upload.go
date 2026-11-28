@@ -5,16 +5,19 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"time"
 
+	"github.com/gotd/td/crypto"
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/message"
 	"github.com/gotd/td/telegram/message/styling"
 	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 )
 
 // runUpload implements the default (no-subcommand) behaviour: upload a file and
@@ -56,58 +59,132 @@ func runUpload(ctx context.Context, args []string) error {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Minute)
 	defer cancel()
 
-	client := telegram.NewClient(apiID, apiHash, telegram.Options{})
-	return client.Run(ctx, func(ctx context.Context) error {
-		if _, err := client.Auth().Bot(ctx, botToken); err != nil {
-			return fmt.Errorf("bot auth: %w", err)
-		}
-
-		api := tg.NewClient(client)
-		baseName := filepath.Base(*file)
-
-		inputFile, err := uploader.NewUploader(api).
-			WithThreads(4).
-			WithPartSize(512*1024).
-			WithProgress(newProgressLogger()).
-			Upload(ctx, uploader.NewUpload(baseName, f, stat.Size()))
+	baseName := filepath.Base(*file)
+	progress := newProgressLogger()
+	var big *bigUpload
+	if stat.Size() > bigFileThreshold {
+		id, err := crypto.RandInt64(crypto.DefaultRand())
 		if err != nil {
-			return fmt.Errorf("upload: %w", err)
+			return fmt.Errorf("file id: %w", err)
 		}
+		big = newBigUpload(f, baseName, stat.Size(), id, progress)
+	}
 
-		var docOpts []message.StyledTextOption
-		if *caption != "" {
-			docOpts = append(docOpts, styling.Plain(*caption))
-		}
-
-		sender := message.NewSender(api)
-		useThread := *thread != 0 && len(targets) == 1
-
-		sent := 0
-		for _, t := range targets {
-			rb := sender.To(t.peer)
-			var b *message.Builder
-			if useThread {
-				b = rb.Reply(*thread)
-			} else {
-				b = rb.CloneBuilder()
+	// One connection per session. gotd's client.Run returns nil when the connection
+	// ends on its own (it treats context.Canceled as a clean stop), even if the upload
+	// was still running: without the `finished` check below that reported a partial
+	// upload as a success (exit 0, nothing sent). A session that ends early is retried
+	// with a new connection; a big file then resumes from the parts Telegram confirmed.
+	var inputFile tg.InputFileClass
+	var lastErr error
+	for session := 1; session <= maxSessions; session++ {
+		finished, sendErr := false, error(nil)
+		client := telegram.NewClient(apiID, apiHash, telegram.Options{})
+		runErr := client.Run(ctx, func(ctx context.Context) error {
+			if _, err := client.Auth().Bot(ctx, botToken); err != nil {
+				return fmt.Errorf("bot auth: %w", err)
 			}
-			doc := message.UploadedDocument(inputFile, docOpts...).
-				Filename(baseName).
-				ForceFile(true)
-			upd, err := b.Media(ctx, doc)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "tg-upload: ⚠️ failed to send to %s: %v\n", t.raw, err)
-				continue
+			api := tg.NewClient(client)
+
+			if inputFile == nil {
+				var err error
+				if big != nil {
+					inputFile, err = big.upload(ctx, newRetryClient(api), 4)
+				} else {
+					// the small-file uploader reads f from its current offset: rewind for a retry
+					if _, err = f.Seek(0, io.SeekStart); err != nil {
+						return fmt.Errorf("rewind file: %w", err)
+					}
+					inputFile, err = uploader.NewUploader(newRetryClient(api)).
+						WithThreads(4).
+						WithPartSize(bigPartSize).
+						WithProgress(progress).
+						Upload(ctx, uploader.NewUpload(baseName, f, stat.Size()))
+				}
+				if err != nil {
+					inputFile = nil
+					return fmt.Errorf("upload: %w", err)
+				}
 			}
-			sent++
-			fmt.Fprintf(os.Stderr, "tg-upload: ✅ sent to %s\n", t.raw)
-			editCaptionAfterSend(ctx, api, t.peer, upd, *caption)
+			// finished only once the send itself returned: a session that ends while
+			// the message is being sent is retried too (the uploaded file is reused).
+			sendErr = sendToTargets(ctx, api, inputFile, baseName, *caption, *thread, targets)
+			finished = true
+			return sendErr
+		})
+		if finished {
+			return sendErr
 		}
-		if sent == 0 {
-			return fmt.Errorf("upload succeeded but all %d send(s) failed", len(targets))
+		if runErr == nil {
+			runErr = errors.New("the connection to Telegram closed before the upload finished")
 		}
-		return nil
-	})
+		lastErr = runErr
+		if ctx.Err() != nil || !retryableSession(runErr) {
+			return runErr
+		}
+		left := "the file"
+		if big != nil {
+			left = fmt.Sprintf("%d of %d parts", big.remaining(), big.total)
+		}
+		fmt.Fprintf(os.Stderr, "tg-upload: ⚠️ session %d/%d ended early (%v); reconnecting to send the remaining %s\n", session, maxSessions, runErr, left)
+		if err := sleepCtx(ctx, sessionPause); err != nil {
+			return lastErr
+		}
+	}
+	return fmt.Errorf("gave up after %d connections: %w", maxSessions, lastErr)
+}
+
+const (
+	maxSessions  = 6               // connections per upload, the first included
+	sessionPause = 3 * time.Second // pause before reconnecting
+)
+
+// retryableSession reports whether a session that ended before the file was sent is
+// worth a new connection: anything but a Telegram error below 500 (a bad request, an
+// invalid bot token, a missing permission), which another try cannot fix.
+func retryableSession(err error) bool {
+	if rpcErr, ok := tgerr.As(err); ok {
+		return rpcErr.Code >= 500 || rpcErr.Code == 420
+	}
+	return true
+}
+
+// sendToTargets sends the uploaded file to every chat and embeds each message's
+// restore id in its caption. It fails only when no chat received the file.
+func sendToTargets(ctx context.Context, api *tg.Client, inputFile tg.InputFileClass, baseName, caption string, thread int, targets []chatTarget) error {
+	var docOpts []message.StyledTextOption
+	if caption != "" {
+		docOpts = append(docOpts, styling.Plain(caption))
+	}
+
+	sender := message.NewSender(api)
+	useThread := thread != 0 && len(targets) == 1
+
+	sent := 0
+	for _, t := range targets {
+		rb := sender.To(t.peer)
+		var b *message.Builder
+		if useThread {
+			b = rb.Reply(thread)
+		} else {
+			b = rb.CloneBuilder()
+		}
+		doc := message.UploadedDocument(inputFile, docOpts...).
+			Filename(baseName).
+			ForceFile(true)
+		upd, err := b.Media(ctx, doc)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "tg-upload: ⚠️ failed to send to %s: %v\n", t.raw, err)
+			continue
+		}
+		sent++
+		fmt.Fprintf(os.Stderr, "tg-upload: ✅ sent to %s\n", t.raw)
+		editCaptionAfterSend(ctx, api, t.peer, upd, caption)
+	}
+	if sent == 0 {
+		return fmt.Errorf("upload succeeded but all %d send(s) failed", len(targets))
+	}
+	return nil
 }
 
 // defaultAPIID and defaultAPIHash are the shared fallback Telegram app

@@ -14,6 +14,16 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
   backup stays saved locally.
 
 ### Fixed
+- Large backups sent through `tg-upload` (MTProto, files over 50 MB) could be reported
+  as sent while nothing reached the chat: when the connection to Telegram ended
+  mid-upload, `tg-upload` exited `0` without sending (gotd's `client.Run` returns no
+  error for a connection that closes on its own), so the run logged `✅ Backup sent to
+  Telegram (MTProto)` and only the summary message arrived. Seen with 1.2–1.3 GB dumps
+  that stopped at 70–80 %. `tg-upload` now treats a connection that ends before the
+  file is sent as a failure, reconnects (up to 6 connections) and resumes a large file
+  from the parts Telegram already confirmed instead of starting over, and retries a
+  single part that fails on a network error or a Telegram server error (up to 8 tries,
+  1–30 s apart) instead of abandoning the whole file.
 - With a self-hosted Bot API server, raise `TELEGRAM_TIMEOUT` (for example to `3600`)
   for large files: the server answers only after its own upload, and the default 600 s
   can cut off a 2 GB file. The large-files example sets it.
