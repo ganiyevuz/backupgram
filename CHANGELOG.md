@@ -24,6 +24,11 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
   from the parts Telegram already confirmed instead of starting over, and retries a
   single part that fails on a network error or a Telegram server error (up to 8 tries,
   1–30 s apart) instead of abandoning the whole file.
+- `tg-upload`'s reconnects no longer log the bot in again: the session is kept in memory
+  for the whole run and shared by every connection, so a resumed upload does not hit
+  Telegram's limit on bot logins (`FLOOD_WAIT` on the login, seen after several uploads
+  in a row). A `FLOOD_WAIT` on the first login of up to 20 minutes is now waited out
+  instead of failing at once.
 - With a self-hosted Bot API server, raise `TELEGRAM_TIMEOUT` (for example to `3600`)
   for large files: the server answers only after its own upload, and the default 600 s
   can cut off a 2 GB file. The large-files example sets it.
