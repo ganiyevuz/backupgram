@@ -205,10 +205,11 @@ check.
 |---|---|---|
 | `TELEGRAM_BOT_TOKEN` | `""` | Bot token from [@BotFather](https://t.me/BotFather) |
 | `TELEGRAM_CHAT_ID` | `""` | Chat ID(s) — comma-separated for multiple destinations (get it from [@userinfobot](https://t.me/userinfobot)) |
-| `TELEGRAM_API_ID` | `""` | Your Telegram app `api_id` ([my.telegram.org](https://my.telegram.org/apps)) for MTProto upload of backups up to 2 GB. Optional — the image ships a shared default app used when unset (see below); set your own to be independent |
+| `TELEGRAM_API_ID` | `""` | Your Telegram app `api_id` ([my.telegram.org](https://my.telegram.org/apps)) for MTProto upload of backups up to 2000 MB (bigger ones in parts). Optional — the image ships a shared default app used when unset (see below); set your own to be independent |
 | `TELEGRAM_API_HASH` | `""` | Your Telegram app `api_hash`, paired with `TELEGRAM_API_ID` |
 | `TELEGRAM_USE_DEFAULT_API` | `TRUE` | When `TRUE`, large-file upload falls back to the image's built-in shared Telegram app if you set no `TELEGRAM_API_ID`/`TELEGRAM_API_HASH`. Only identifies the app to Telegram — your bot token and backups stay private. Set `FALSE` to require your own |
 | `TELEGRAM_THREAD_ID` | `""` | Message thread ID for supergroup topics (applied only when a single chat is configured) |
+| `TELEGRAM_SPLIT_SIZE_MB` | `1900` | A backup over one MTProto upload (2000 MB) is sent in parts of this many MiB (a whole number, 1 to 2000); `0` never splits, so such a backup is only kept locally. Restore with every part's id: `restore --from-telegram <id>,<id>` |
 | `TELEGRAM_UPLOAD_METHOD` | `smart` | Backup-file transport: `smart` (auto by size), `botapi` (always Bot API via `curl`), or `mtproto` (always the bundled binary; uses your `TELEGRAM_API_ID`/`TELEGRAM_API_HASH` or the shared default) |
 | `TELEGRAM_NOTIFY_ON` | `all` | When to send notifications: `all`, `failure`, `success`, `none` |
 | `TELEGRAM_API_URL` | `https://api.telegram.org` | Bot API base URL. A custom (self-hosted) URL bypasses the 50 MB document limit check |
@@ -216,7 +217,7 @@ check.
 | `PROJECT_NAME` | `""` | Label included in Telegram captions and alerts |
 
 Backup files under 50 MB are sent as documents via the Bot API. Larger files
-(up to 2 GB) are uploaded over MTProto by the bundled `tg-upload` binary. This
+(up to 2000 MB, bigger ones in parts) are uploaded over MTProto by the bundled `tg-upload` binary. This
 works out of the box using a shared Telegram app baked into the image, so no
 registration is needed. The shared app only identifies the app to Telegram —
 your bot token authenticates and backups go to your own chat, so your data is

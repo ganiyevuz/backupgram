@@ -9,11 +9,20 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
 ## [Unreleased]
 
 ### Added
+- Backups over one MTProto upload (2000 MB) are sent to Telegram in parts of
+  `TELEGRAM_SPLIT_SIZE_MB` (default `1900`; `0` keeps such a backup local, as before)
+  instead of being kept only on disk. Parts are cut one at a time (the extra disk is one
+  part), each carries its own restore id, and each chat then gets one message listing
+  them. `restore --from-telegram` takes several ids (`4521,4522`), checks they are all
+  the parts of one backup and joins them before restoring. `tg-upload --print-ids`
+  prints `<chat> <message id>` for every chat that received the file.
 - `TELEGRAM_TIMEOUT` (default `600`): the seconds one Telegram Bot API request may
   take. A `sendDocument` that runs out of time logs `timed out after <n> s` and the
   backup stays saved locally.
 
 ### Fixed
+- The MTProto size limit is 2000 MiB (4000 parts of 512 KiB), not 2 GiB: a backup
+  between the two was sent and refused by Telegram; it now goes in parts.
 - Large backups sent through `tg-upload` (MTProto, files over 50 MB) could be reported
   as sent while nothing reached the chat: when the connection to Telegram ended
   mid-upload, `tg-upload` exited `0` without sending (gotd's `client.Run` returns no

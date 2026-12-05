@@ -72,12 +72,15 @@ if [ "$1" = "--from-s3" ]; then
 fi
 
 # --- Restore directly from Telegram by message id ---
-# Usage: restore --from-telegram <message_id> [--chat <chat_id>] [target_db]
+# Usage: restore --from-telegram <message_id>[,<message_id>...] [--chat <chat_id>] [target_db]
+# A backup over one MTProto upload was sent in parts (<name>.partNN-of-MM): pass every part's
+# id, comma-separated in any order (the message after the parts lists them); the parts are
+# joined back into the backup before the restore.
 if [ "$1" = "--from-telegram" ]; then
   TG_MESSAGE_ID="$2"
 
-  if [ -z "${TG_MESSAGE_ID}" ]; then
-    echo "❌ Usage: restore --from-telegram <message_id> [--chat <chat_id>] [target_db]" >&2
+  if ! [[ "${TG_MESSAGE_ID}" =~ ^[0123456789]+(,[0123456789]+)*$ ]]; then
+    echo "❌ Usage: restore --from-telegram <message_id>[,<message_id>...] [--chat <chat_id>] [target_db]" >&2
     exit 1
   fi
 
@@ -108,18 +111,51 @@ if [ "$1" = "--from-telegram" ]; then
   fi
 
   TG_TMPDIR=$(mktemp -d)
-  echo "⬇️ Downloading backup from Telegram (message ${TG_MESSAGE_ID}, chat ${TG_CHAT})..."
-  # Capture inside the `if` condition: under `set -e` a bare `VAR=$(failing-cmd)`
-  # assignment would abort before our friendly check runs; `if` conditions are exempt.
-  if ! DOWNLOADED=$(tg-upload download --chat "${TG_CHAT}" --message "${TG_MESSAGE_ID}" --out "${TG_TMPDIR}"); then
-    echo "❌ Failed to download backup from Telegram." >&2
-    exit 1
+  IFS=',' read -ra TG_IDS <<< "${TG_MESSAGE_ID}"
+  # One download per id; a part (<name>.partNN-of-MM) goes to parts/, keyed by its number.
+  declare -A TG_PARTS=()
+  TG_PART_BASE="" TG_PART_COUNT=""
+  mkdir -p "${TG_TMPDIR}/parts"
+  for TG_ID in "${TG_IDS[@]}"; do
+    echo "⬇️ Downloading backup from Telegram (message ${TG_ID}, chat ${TG_CHAT})..."
+    # Capture inside the `if` condition: under `set -e` a bare `VAR=$(failing-cmd)`
+    # assignment would abort before our friendly check runs; `if` conditions are exempt.
+    if ! DOWNLOADED=$(tg-upload download --chat "${TG_CHAT}" --message "${TG_ID}" --out "${TG_TMPDIR}/parts"); then
+      echo "❌ Failed to download backup from Telegram." >&2
+      exit 1
+    fi
+    if [ -z "${DOWNLOADED}" ] || [ ! -f "${DOWNLOADED}" ]; then
+      echo "❌ Downloaded file not found." >&2
+      exit 1
+    fi
+    echo "✅ Downloaded: $(basename "${DOWNLOADED}")"
+    if [[ "$(basename "${DOWNLOADED}")" =~ ^(.+)\.part([0123456789]+)-of-([0123456789]+)$ ]]; then
+      if [ -n "${TG_PART_BASE}" ] && { [ "${BASH_REMATCH[1]}" != "${TG_PART_BASE}" ] || [ "$((10#${BASH_REMATCH[3]}))" -ne "${TG_PART_COUNT}" ]; }; then
+        echo "❌ Message ${TG_ID} holds a part of another backup ($(basename "${DOWNLOADED}"))." >&2
+        exit 1
+      fi
+      TG_PART_BASE="${BASH_REMATCH[1]}"
+      TG_PART_COUNT="$((10#${BASH_REMATCH[3]}))"
+      TG_PARTS[$((10#${BASH_REMATCH[2]}))]="${DOWNLOADED}"
+    elif [ "${#TG_IDS[@]}" -gt 1 ]; then
+      echo "❌ Message ${TG_ID} is a whole backup, not a part: pass several ids only for a backup sent in parts." >&2
+      exit 1
+    fi
+  done
+  if [ -n "${TG_PART_BASE}" ]; then
+    if [ "${#TG_PARTS[@]}" -ne "${TG_PART_COUNT}" ] || [ "${#TG_IDS[@]}" -ne "${TG_PART_COUNT}" ]; then
+      echo "❌ ${TG_PART_BASE} was sent in ${TG_PART_COUNT} parts; got ${#TG_PARTS[@]}. Pass every part's id (the message after the parts lists them)." >&2
+      exit 1
+    fi
+    # Join in order, removing each part once appended (the disk holds the backup plus one part).
+    DOWNLOADED="${TG_TMPDIR}/${TG_PART_BASE}"
+    : > "${DOWNLOADED}"
+    for ((TG_N = 1; TG_N <= TG_PART_COUNT; TG_N++)); do
+      cat "${TG_PARTS[${TG_N}]}" >> "${DOWNLOADED}"
+      rm -f "${TG_PARTS[${TG_N}]}"
+    done
+    echo "🧩 Joined ${TG_PART_COUNT} parts into ${TG_PART_BASE}"
   fi
-  if [ -z "${DOWNLOADED}" ] || [ ! -f "${DOWNLOADED}" ]; then
-    echo "❌ Downloaded file not found." >&2
-    exit 1
-  fi
-  echo "✅ Downloaded: $(basename "${DOWNLOADED}")"
 
   # Hand off to the normal restore flow by setting the positional args and
   # letting the existing logic below run against the downloaded file.

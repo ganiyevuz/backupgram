@@ -29,6 +29,7 @@ func runUpload(ctx context.Context, args []string) error {
 	chat := fs.String("chat", "", "target chat id (required)")
 	thread := fs.Int("thread", 0, "message thread / forum topic id (0 = none)")
 	caption := fs.String("caption", "", "document caption")
+	printIDs := fs.Bool("print-ids", false, `print "<chat> <message id>" on stdout for every chat that received the file`)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -113,7 +114,7 @@ func runUpload(ctx context.Context, args []string) error {
 			}
 			// finished only once the send itself returned: a session that ends while
 			// the message is being sent is retried too (the uploaded file is reused).
-			sendErr = sendToTargets(ctx, api, inputFile, baseName, *caption, *thread, targets)
+			sendErr = sendToTargets(ctx, api, inputFile, baseName, *caption, *thread, targets, *printIDs)
 			finished = true
 			return sendErr
 		})
@@ -181,8 +182,10 @@ func retryableSession(err error) bool {
 }
 
 // sendToTargets sends the uploaded file to every chat and embeds each message's
-// restore id in its caption. It fails only when no chat received the file.
-func sendToTargets(ctx context.Context, api *tg.Client, inputFile tg.InputFileClass, baseName, caption string, thread int, targets []chatTarget) error {
+// restore id in its caption. With printIDs it prints "<chat> <message id>" on
+// stdout for each chat that received it (backup.sh collects the ids of a split
+// backup's parts). It fails only when no chat received the file.
+func sendToTargets(ctx context.Context, api *tg.Client, inputFile tg.InputFileClass, baseName, caption string, thread int, targets []chatTarget, printIDs bool) error {
 	var docOpts []message.StyledTextOption
 	if caption != "" {
 		docOpts = append(docOpts, styling.Plain(caption))
@@ -210,7 +213,9 @@ func sendToTargets(ctx context.Context, api *tg.Client, inputFile tg.InputFileCl
 		}
 		sent++
 		fmt.Fprintf(os.Stderr, "tg-upload: ✅ sent to %s\n", t.raw)
-		editCaptionAfterSend(ctx, api, t.peer, upd, caption)
+		if id := editCaptionAfterSend(ctx, api, t.peer, upd, caption); printIDs && id != 0 {
+			fmt.Printf("%s %d\n", t.raw, id)
+		}
 	}
 	if sent == 0 {
 		return fmt.Errorf("upload succeeded but all %d send(s) failed", len(targets))

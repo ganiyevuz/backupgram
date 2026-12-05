@@ -14,7 +14,7 @@
 - [scripts/lib/]: helpers sourced by backup.sh — layout.sh (folders, links, retention), dump.sh (format detection, streaming dump, verification), discover.sh (database discovery), rls_guard.sh (row-level security checks), metrics.sh (Prometheus output)
 - [scripts/restore.sh]: restore tooling — interactive, by file, cross-database, --from-telegram, or --from-s3 (streams from the bucket)
 - [scripts/s3-env.sh, scripts/lib/s3.sh, scripts/s3-sync.sh]: off-site copies — s3-env.sh resolves (*_FILE wins) and validates the S3_* settings; lib/s3.sh runs s3-sync and renders the backupgram_offsite_* metrics from its status file; s3-sync.sh is the uploader mode's job (one sync + metrics, exits 1 when the sync failed)
-- [tg-upload/]: Go binary (gotd/td) for MTProto upload/download of files up to 2 GB
+- [tg-upload/]: Go binary (gotd/td) for MTProto upload/download of files up to 2000 MB
 - [s3-sync/]: Go module (minio-go) — the s3-sync binary: sync (upload what the bucket lacks, then prune by tiers), ls, get, latest; split into a storage interface and pure planning functions
 - [rest-api/]: Go module (net/http) for the optional REST control API; layered packages (httpx/config/backups/jobs/handlers/server/supervisor)
 - [monitoring/]: Grafana dashboard (grafana/backupgram.json) and Prometheus alert rules (prometheus/backupgram-alerts.yml)
@@ -35,7 +35,7 @@
 - [docs/OFFSITE.md]: off-site copies to S3-compatible storage — both deployments, settings, retention and safety, providers, failures, disaster recovery
 - [docs/REST_API.md]: optional HTTP control surface — endpoints, bearer auth, runtime config editing
 - [docs/BUILD.md]: multi-arch build with QEMU + buildx
-- [docs/LARGE_FILES.md]: MTProto large-file (>50 MB, up to 2 GB) upload route
+- [docs/LARGE_FILES.md]: MTProto large-file (>50 MB, up to 2000 MB per file, bigger in parts) upload route
 - [CLAUDE.md]: runtime architecture, build system, testing, and conventions for contributors
 
 ## Key Concepts

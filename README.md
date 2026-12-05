@@ -77,8 +77,9 @@ cp examples/.env.example .env        # then edit .env with real values
 docker compose up -d
 ```
 
-- **Large files (> 50 MB):** work out of the box up to 2 GB — every image ships a
-  shared Telegram app for MTProto upload (details in **Large backups** below). The two
+- **Large files (> 50 MB):** work out of the box — up to 2000 MB in one file, bigger
+  backups in parts — every image ships a shared Telegram app for MTProto upload
+  (details in **Large backups** below). The two
   `large-files-*` examples show using your own app or a self-hosted Bot API server.
 - **Multiple chats:** set `TELEGRAM_CHAT_ID` to a comma-separated list — the backup
   is uploaded once and fanned out to every chat.
@@ -87,10 +88,11 @@ docker compose up -d
 
 ## Large backups (> 50 MB)
 
-The official Telegram Bot API caps uploads at 50 MB. backupgram lifts that to **2 GB
+The official Telegram Bot API caps uploads at 50 MB. backupgram lifts that to **2000 MB
 over MTProto with zero setup** — every image ships a shared Telegram app, so large
 backups are delivered automatically once `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`
-are set. The shared app only identifies the app to Telegram; your bot token
+are set. A backup over 2000 MB is sent in parts (`TELEGRAM_SPLIT_SIZE_MB`, default
+1900), and `restore --from-telegram <id>,<id>` joins them back. The shared app only identifies the app to Telegram; your bot token
 authenticates and backups go to your own chat, so your data is never exposed. It is
 baked into the public image (recoverable), so using your own is recommended.
 
@@ -116,7 +118,7 @@ Full details and the self-hosted Bot API server route: **[docs/LARGE_FILES.md](d
 - **Row-level-security guard** — `BACKUP_RLS_GUARD=TRUE` refuses a dump that row-level security would silently cut short.
 - **Snapshot layout** — `BACKUP_LAYOUT=snapshot` keeps timestamped names in every folder (weekly on Sundays, monthly on the 1st) and `last/` holds exactly the newest dump of each existing database.
 - **Prometheus metrics + Grafana dashboard** — per-database backup age, size and result, written for node-exporter's textfile collector or served at `GET /metrics`, with a dashboard and alert rules in [`monitoring/`](monitoring/). See [docs/MONITORING.md](docs/MONITORING.md).
-- **Telegram delivery** — Bot API for small files, **zero-setup MTProto upload up to 2 GB** (a shared app ships in the image), multi-chat fan-out.
+- **Telegram delivery** — Bot API for small files, **zero-setup MTProto upload up to 2000 MB, bigger backups in parts** (a shared app ships in the image), multi-chat fan-out.
 - **Off-site copies (S3)** — keep a copy of every dump in any S3-compatible storage (AWS S3, Hetzner, Backblaze B2, Wasabi, Cloudflare R2, or RustFS/Garage/SeaweedFS on another machine): at the end of each backup run or from a separate uploader container (`BACKUPGRAM_MODE=s3-sync`), with remote retention tiers, `list --s3`, `restore --from-s3`, metrics and alerts. See [docs/OFFSITE.md](docs/OFFSITE.md).
 - **Restore tooling** — interactive, by-file, cross-database, or **`--from-telegram`** / **`--from-s3`** disaster recovery.
 - **Safety** — full backup verification, `pg_isready` and disk-space checks, a lock in `BACKUP_DIR` against overlapping runs.
@@ -160,7 +162,8 @@ secrets) variants that take precedence over the plain value. The most common:
 | `BACKUP_ENCRYPTION_KEY` | `""` | GPG passphrase (enables AES-256 encryption) |
 | `METRICS_TEXTFILE_DIR` / `METRICS_ENABLE` | `""` / `FALSE` | Prometheus metrics: a textfile for node-exporter, and/or `GET /metrics` on `REST_API_PORT` |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | `""` | Telegram delivery (chat id list = fan-out) |
-| `TELEGRAM_USE_DEFAULT_API` | `TRUE` | Use the image's built-in shared app for large-file (2 GB) upload; set `FALSE` to require your own `TELEGRAM_API_ID`/`TELEGRAM_API_HASH` |
+| `TELEGRAM_USE_DEFAULT_API` | `TRUE` | Use the image's built-in shared app for large-file (2000 MB) upload; set `FALSE` to require your own `TELEGRAM_API_ID`/`TELEGRAM_API_HASH` |
+| `TELEGRAM_SPLIT_SIZE_MB` | `1900` | A backup over one MTProto upload (2000 MB) is sent in parts of this many MiB; `0` keeps it local instead |
 | `S3_BUCKET` / `S3_ENDPOINT` / `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | `""` / AWS / `""` / `""` | Off-site copies to S3-compatible storage (credentials also as `*_FILE`); `BACKUPGRAM_MODE=s3-sync` runs a separate uploader |
 
 See the **[Configuration Reference](docs/CONFIGURATION.md)** for the complete list.

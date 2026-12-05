@@ -175,6 +175,15 @@ if ! [[ "${TELEGRAM_TIMEOUT}" =~ ^[0123456789]{1,9}$ && "${TELEGRAM_TIMEOUT}" =~
 fi
 export TELEGRAM_TIMEOUT
 
+# Size in MiB of each part when a backup is over one MTProto upload (2000 MiB); 0 = never split.
+TELEGRAM_SPLIT_SIZE_MB="${TELEGRAM_SPLIT_SIZE_MB:-1900}"
+if ! [[ "${TELEGRAM_SPLIT_SIZE_MB}" =~ ^[0123456789]{1,4}$ ]] || [ "$((10#${TELEGRAM_SPLIT_SIZE_MB}))" -gt 2000 ]; then
+  echo "❌ TELEGRAM_SPLIT_SIZE_MB must be a whole number of MiB from 1 to 2000, or 0 to never split (got '${TELEGRAM_SPLIT_SIZE_MB}')." >&2
+  exit 1
+fi
+TELEGRAM_SPLIT_SIZE_MB="$((10#${TELEGRAM_SPLIT_SIZE_MB}))"
+export TELEGRAM_SPLIT_SIZE_MB
+
 # Split comma-separated chat ids into a space-separated list for fan-out delivery.
 TELEGRAM_CHAT_IDS="${TELEGRAM_CHAT_ID//,/ }"
 

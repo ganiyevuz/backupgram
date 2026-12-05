@@ -109,9 +109,11 @@ fi
 # Telegram notification control (default: all)
 TELEGRAM_NOTIFY_ON="${TELEGRAM_NOTIFY_ON:-all}"
 
-# Telegram file size limit (50MB in bytes) and the bot MTProto ceiling (2GB)
+# Telegram file size limit (50MB in bytes) and the MTProto ceiling of one upload: 4000 parts of
+# 512 KiB = 2000 MiB (a bot's limit; 2 GiB, the old value here, let 2000-2048 MiB files through
+# to a refusal). A bigger backup goes in parts of TELEGRAM_SPLIT_SIZE_MB (mtproto_send_split).
 TELEGRAM_MAX_SIZE=52428800
-TELEGRAM_MTPROTO_MAX_SIZE=2147483648
+TELEGRAM_MTPROTO_MAX_SIZE=2097152000
 
 # Send the prepared upload file to Telegram via the MTProto binary (tg-upload).
 # Args: <upload_file> <caption> <original_file>. Delivery failure is non-fatal;
@@ -127,6 +129,84 @@ mtproto_send() {
   else
     echo "⚠️ MTProto upload failed. Backup is still saved locally." >&2
   fi
+  if [ -d "${orig}" ]; then rm -f "${upload_file}"; fi
+}
+
+# Send a file over one MTProto upload (2000 MiB) in parts of TELEGRAM_SPLIT_SIZE_MB, one at a
+# time: each part is cut into ${BACKUP_DIR}/.tg-split/ (a dot folder, so never taken for a
+# backup), uploaded and removed, so the extra disk is one part. Joined in order with `cat` the
+# parts are the file byte for byte; `restore --from-telegram <id>,<id>,...` downloads and joins
+# them. Each chat then gets one message with its restore ids. A part that fails ends the upload
+# (the backup stays saved locally). Args as mtproto_send. Delivery failure is non-fatal.
+mtproto_send_split() {
+  local upload_file="$1" cap="$2" orig="$3"
+  local size part_bytes count width name dir ids_file i part sent=0
+  size=$(get_size_bytes "${upload_file}")
+  part_bytes=$((TELEGRAM_SPLIT_SIZE_MB * 1048576))
+  count=$(((size + part_bytes - 1) / part_bytes))
+  width=${#count}
+  if [ "${width}" -lt 2 ]; then width=2; fi
+  name="$(basename "${upload_file}")"
+  dir="${BACKUP_DIR}/.tg-split"
+
+  local avail_mb
+  avail_mb=$(df -Pm "${BACKUP_DIR}" | awk 'NR == 2 {print $4}')
+  if [ "${avail_mb:-0}" -lt $((TELEGRAM_SPLIT_SIZE_MB + BACKUP_MIN_DISK_SPACE)) ]; then
+    echo "⚠️ Not enough free disk space for a ${TELEGRAM_SPLIT_SIZE_MB} MB part (${avail_mb:-0} MB free). Backup kept locally." >&2
+    if [ -d "${orig}" ]; then rm -f "${upload_file}"; fi
+    return 0
+  fi
+
+  rm -rf "${dir}"
+  mkdir -p "${dir}"
+  ids_file="${dir}/.ids"
+  : > "${ids_file}"
+  local tg_args=(--chat "${TELEGRAM_CHAT_ID}" --print-ids)
+  if [ -n "${TELEGRAM_THREAD_ID}" ]; then
+    tg_args+=(--thread "${TELEGRAM_THREAD_ID}")
+  fi
+
+  echo "✂️ Backup $(get_size "${upload_file}") is over one Telegram upload (2000 MB): sending it in ${count} parts of up to ${TELEGRAM_SPLIT_SIZE_MB} MB..."
+  for ((i = 1; i <= count; i++)); do
+    part="${dir}/$(printf '%s.part%0*d-of-%0*d' "${name}" "${width}" "${i}" "${width}" "${count}")"
+    if ! dd if="${upload_file}" of="${part}" bs=1M skip=$(((i - 1) * TELEGRAM_SPLIT_SIZE_MB)) \
+         count="${TELEGRAM_SPLIT_SIZE_MB}" 2>/dev/null || [ ! -s "${part}" ]; then
+      echo "⚠️ Could not cut part ${i}/${count}. Backup is still saved locally." >&2
+      break
+    fi
+    if ! tg-upload --file "${part}" --caption "${cap}"$'\n'"🧩 Part ${i}/${count}" "${tg_args[@]}" >> "${ids_file}"; then
+      echo "⚠️ Part ${i}/${count} could not be sent. Backup is still saved locally." >&2
+      break
+    fi
+    rm -f "${part}"
+    sent=${i}
+  done
+  if [ "${sent}" -eq "${count}" ]; then
+    echo "✅ Backup sent to Telegram in ${count} parts (MTProto)."
+  fi
+
+  # One message per chat with the ids of the parts it received, ready to paste into restore.
+  local chats chat n_chats ids got text
+  chats=$(awk '!seen[$1]++ {print $1}' "${ids_file}")
+  n_chats=$(echo "${chats}" | wc -w | tr -d ' ')
+  for chat in ${chats}; do
+    ids=$(awk -v c="${chat}" '$1 == c {print $2}' "${ids_file}" | paste -sd, -)
+    got=$(awk -v c="${chat}" '$1 == c' "${ids_file}" | wc -l | tr -d ' ')
+    if [ "${got}" -eq "${count}" ]; then
+      text="🧩 ${name} ($(get_size "${upload_file}")) is in ${count} parts. Restore: restore --from-telegram ${ids}"
+      if [ "${n_chats}" -gt 1 ]; then text="${text} --chat ${chat}"; fi
+    else
+      text="⚠️ Only ${got} of the ${count} parts of ${name} arrived here (restore ids ${ids}); the backup is saved on the server."
+    fi
+    local msg_args=(-d "chat_id=${chat}" --data-urlencode "text=${text}")
+    if [ "${n_chats}" -eq 1 ] && [ -n "${TELEGRAM_THREAD_ID}" ]; then
+      msg_args+=(-d "message_thread_id=${TELEGRAM_THREAD_ID}")
+    fi
+    telegram_api sendMessage -X POST "${msg_args[@]}" > /dev/null 2>&1 ||
+      echo "⚠️ Could not send the restore ids to chat ${chat}: ${ids}" >&2
+  done
+
+  rm -rf "${dir}"
   if [ -d "${orig}" ]; then rm -f "${upload_file}"; fi
 }
 
@@ -159,7 +239,11 @@ send_to_telegram() {
   # mtproto mode: deliver every file via the MTProto binary, regardless of size.
   if [ "${method}" = "mtproto" ]; then
     if [ "${file_size}" -gt "${TELEGRAM_MTPROTO_MAX_SIZE}" ]; then
-      echo "⚠️ Backup $(get_size "${send_file}") exceeds the 2GB MTProto limit. Kept locally." >&2
+      if [ "${TELEGRAM_SPLIT_SIZE_MB}" -gt 0 ]; then
+        mtproto_send_split "${send_file}" "${caption}" "${file}"
+        return 0
+      fi
+      echo "⚠️ Backup $(get_size "${send_file}") exceeds the 2000 MB MTProto limit (TELEGRAM_SPLIT_SIZE_MB=0: no parts). Kept locally." >&2
       if [ -d "${file}" ]; then rm -f "${send_file}"; fi
       return 1
     fi
@@ -175,13 +259,21 @@ send_to_telegram() {
        && [ "${file_size}" -le "${TELEGRAM_MTPROTO_MAX_SIZE}" ] \
        && [ -n "${TELEGRAM_API_ID}" ] && [ -n "${TELEGRAM_API_HASH}" ] \
        && command -v tg-upload >/dev/null 2>&1; then
-      echo "⬆️ Backup exceeds 50MB — uploading via MTProto (up to 2GB)..."
+      echo "⬆️ Backup exceeds 50MB — uploading via MTProto (up to 2000 MB)..."
       mtproto_send "${send_file}" "${caption}" "${file}"
+      return 0
+    fi
+    # Over one MTProto upload: in parts (TELEGRAM_SPLIT_SIZE_MB, 0 = never).
+    if [ "${method}" = "smart" ] \
+       && [ "${TELEGRAM_SPLIT_SIZE_MB}" -gt 0 ] \
+       && [ -n "${TELEGRAM_API_ID}" ] && [ -n "${TELEGRAM_API_HASH}" ] \
+       && command -v tg-upload >/dev/null 2>&1; then
+      mtproto_send_split "${send_file}" "${caption}" "${file}"
       return 0
     fi
     echo "⚠️ Backup $(get_size "${send_file}") exceeds Telegram 50MB limit." >&2
     if [ "${method}" = "smart" ]; then
-      echo "💡 Hint: set TELEGRAM_API_ID + TELEGRAM_API_HASH to send via MTProto (up to 2GB), or set TELEGRAM_API_URL to a self-hosted Bot API server." >&2
+      echo "💡 Hint: set TELEGRAM_API_ID + TELEGRAM_API_HASH to send via MTProto (up to 2000 MB, bigger in parts), or set TELEGRAM_API_URL to a self-hosted Bot API server." >&2
     fi
     if [ -d "${file}" ]; then rm -f "${send_file}"; fi
     return 1
