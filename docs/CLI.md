@@ -118,11 +118,14 @@ docker exec -it my-backup restore --from-telegram 4521
 
 # Pick a specific chat (for multi-chat delivery) and/or target database
 docker exec -it my-backup restore --from-telegram 4521 --chat -1001234567890 mydb_restored
+
+# A backup over 2000 MB was sent in parts: pass every part's id (listed in the message after them)
+docker exec -it my-backup restore --from-telegram 4521,4522
 ```
 
 Requires `TELEGRAM_API_ID` / `TELEGRAM_API_HASH` / `TELEGRAM_BOT_TOKEN`. The
-backup is downloaded over MTProto (up to 2 GB), then restored through the normal
-decrypt / auto-detect pipeline.
+backup is downloaded over MTProto (parts are joined first), then restored through
+the normal decrypt / auto-detect pipeline.
 
 ### Restore from the off-site bucket
 
