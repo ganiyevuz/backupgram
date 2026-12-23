@@ -267,6 +267,9 @@ jobs:
       - name: "Scenario: an interrupted restore --from-s3"
         run: bash tests/scenarios.sh s3_restore_interrupted
 
+      - name: "Scenario: Telegram split and restore --from-telegram (stub tg-upload)"
+        run: bash tests/scenarios.sh telegram_split_join
+
       - name: Test pg_dump backup
         run: |
           rm -rf "$BACKUP_DIR" && mkdir -p "$BACKUP_DIR"

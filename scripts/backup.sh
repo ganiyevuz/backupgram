@@ -112,8 +112,9 @@ TELEGRAM_NOTIFY_ON="${TELEGRAM_NOTIFY_ON:-all}"
 # Telegram file size limit (50MB in bytes) and the MTProto ceiling of one upload: 4000 parts of
 # 512 KiB = 2000 MiB (a bot's limit; 2 GiB, the old value here, let 2000-2048 MiB files through
 # to a refusal). A bigger backup goes in parts of TELEGRAM_SPLIT_SIZE_MB (mtproto_send_split).
+# (TELEGRAM_MTPROTO_MAX_SIZE is overridden by the tests only.)
 TELEGRAM_MAX_SIZE=52428800
-TELEGRAM_MTPROTO_MAX_SIZE=2097152000
+TELEGRAM_MTPROTO_MAX_SIZE="${TELEGRAM_MTPROTO_MAX_SIZE:-2097152000}"
 
 # Send the prepared upload file to Telegram via the MTProto binary (tg-upload).
 # Args: <upload_file> <caption> <original_file>. Delivery failure is non-fatal;

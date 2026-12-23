@@ -1131,6 +1131,148 @@ scenario_s3_list() {
   expect_out "list --s3 needs S3_BUCKET"
 }
 
+# Puts stub tg-upload and curl executables in DIR. The stub keeps each upload in
+# DIR/store/<chat>/<message id>/, with ids from 97 in chat 111 and from 500 in any other, and
+# serves it back to `tg-upload download`; an upload whose file name contains SHIM_FAIL fails.
+# curl's arguments (the Bot API messages) go to DIR/messages.
+write_telegram_shims() {
+  cat > "$1/tg-upload" <<'SHIM'
+#!/usr/bin/env bash
+set -eo pipefail
+store="$(dirname "$0")/store"
+mode="upload"
+if [ "$1" = "download" ]; then mode="download"; shift; fi
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --file) file="$2"; shift 2 ;;
+    --chat) chat="$2"; shift 2 ;;
+    --message) message="$2"; shift 2 ;;
+    --out) out="$2"; shift 2 ;;
+    --caption) shift 2 ;;
+    --print-ids) print_ids=1; shift ;;
+    *) echo "stub tg-upload: unexpected argument $1" >&2; exit 1 ;;
+  esac
+done
+if [ "${mode}" = "download" ]; then
+  file="$(find "${store}/${chat}/${message}" -type f)"
+  cp "${file}" "${out}/"
+  echo "${out}/$(basename "${file}")"
+  exit 0
+fi
+if [ -n "${SHIM_FAIL}" ] && [[ "${file}" == *"${SHIM_FAIL}"* ]]; then
+  echo "stub tg-upload: refusing $(basename "${file}")" >&2
+  exit 1
+fi
+for c in ${chat//,/ }; do
+  id=500
+  if [ "${c}" = "111" ]; then id=97; fi
+  while [ -e "${store}/${c}/${id}" ]; do id=$((id + 1)); done
+  mkdir -p "${store}/${c}/${id}"
+  cp "${file}" "${store}/${c}/${id}/"
+  if [ -n "${print_ids}" ]; then echo "${c} ${id}"; fi
+done
+SHIM
+  cat > "$1/curl" <<'SHIM'
+#!/usr/bin/env bash
+cat > /dev/null
+printf '%s\n' "$*" >> "$(dirname "$0")/messages"
+echo '{"ok":true}'
+SHIM
+  chmod +x "$1/tg-upload" "$1/curl"
+}
+
+# A backup over one MTProto upload goes to two chats in parts, and restore --from-telegram joins
+# them back. 10 parts with ids 97-106: the ids sort differently as text than as numbers, and
+# part numbers 08 and 09 would be invalid octal.
+scenario_telegram_split_join() {
+  fresh_backup_dir
+  local shims file name size count want id
+  shims="$(mktemp -d)"
+  write_telegram_shims "${shims}"
+  psql_su -d postgres -c "DROP DATABASE IF EXISTS split_src WITH (FORCE)" \
+    -c "DROP DATABASE IF EXISTS split_restored WITH (FORCE)" -c "CREATE DATABASE split_src"
+  psql_su -d split_src -c "CREATE TABLE split_probe AS SELECT g AS id, repeat(md5(g::text), 32) AS body FROM generate_series(1, 9400) g"
+  want="$(psql_su -d split_src -tAc "SELECT count(*), md5(string_agg(body, '' ORDER BY id)) FROM split_probe")"
+
+  export PATH="${shims}:${PATH}" POSTGRES_DB="split_src" POSTGRES_EXTRA_OPTS="-Fc -Z0" BACKUP_SUFFIX=".dump"
+  export TELEGRAM_BOT_TOKEN="1:stub" TELEGRAM_CHAT_ID="111,222" TELEGRAM_API_ID="1" TELEGRAM_API_HASH="stub"
+  export TELEGRAM_NOTIFY_ON="success" TELEGRAM_UPLOAD_METHOD="mtproto"
+  export TELEGRAM_MTPROTO_MAX_SIZE="1048576" TELEGRAM_SPLIT_SIZE_MB="1"
+
+  run_backup
+  expect_rc 0 "a backup sent in parts"
+  file="$(only_file "${BACKUP_DIR}/last" 'split_src-[0-9]*.dump')"
+  name="$(basename "${file}")"
+  size="$(stat -c %s "${file}")"
+  count=$(((size + 1048575) / 1048576))
+  [ "${count}" = "10" ] || fail "the test dump makes ${count} parts, expected 10"
+  expect_out "✅ Backup sent to Telegram in 10 parts (MTProto)."
+  [ ! -e "${BACKUP_DIR}/.tg-split" ] || fail "the parts folder was left behind"
+  expect_count "${shims}/store/111" '*' 10
+  expect_count "${shims}/store/222" '*' 10
+
+  # The parts, in the order of their names, are the dump byte for byte.
+  for id in $(seq 97 106); do
+    cat "$(only_file "${shims}/store/111/${id}" "${name}.part$(printf '%02d' $((id - 96)))-of-10")" >> "${shims}/joined"
+  done
+  cmp "${file}" "${shims}/joined" || fail "the joined parts differ from the dump"
+
+  # Each chat is told its own ids.
+  grep -qF "is in 10 parts. Restore: restore --from-telegram $(seq -s, 97 106) --chat 111" "${shims}/messages" \
+    || fail "chat 111's restore message: $(cat "${shims}/messages")"
+  grep -qF "is in 10 parts. Restore: restore --from-telegram $(seq -s, 500 509) --chat 222" "${shims}/messages" \
+    || fail "chat 222's restore message: $(cat "${shims}/messages")"
+
+  tg_restore() {
+    set +e
+    RUN_OUT="$(bash "${RESTORE_SH}" --from-telegram "$@" < /dev/null 2>&1)"
+    RUN_RC=$?
+    set -e
+    printf '%s\n' "${RUN_OUT}" | sed 's/^/    │ /'
+  }
+
+  # An incomplete set stops before the database is touched.
+  tg_restore "$(seq -s, 97 105)" split_restored
+  expect_rc 1 "restore with a part missing"
+  expect_out "was sent in 10 parts; got 9."
+  tg_restore "97,$(seq -s, 97 105)" split_restored
+  expect_rc 1 "restore with one part given twice and one missing"
+  expect_out "was sent in 10 parts; got 9."
+  [ "$(psql_su -d postgres -tAc "SELECT count(*) FROM pg_database WHERE datname = 'split_restored'")" = "0" ] \
+    || fail "an incomplete set of parts created the database"
+
+  # The ids in reverse order, from the chat that is not the default.
+  tg_restore "$(seq -s, 509 -1 500)" --chat 222 split_restored
+  expect_rc 0 "restore from the parts"
+  expect_out "🧩 Joined 10 parts into ${name}"
+  expect_no_out "completed with warnings"
+  [ "$(psql_su -d split_restored -tAc "SELECT count(*), md5(string_agg(body, '' ORDER BY id)) FROM split_probe")" = "${want}" ] \
+    || fail "the restored rows differ"
+
+  # A part that cannot be sent ends the upload; the backup still succeeds.
+  fresh_backup_dir
+  rm -rf "${shims}/store" "${shims}/messages"
+  SHIM_FAIL=".part03-of-" run_backup
+  expect_rc 0 "a part that cannot be sent"
+  expect_out "Part 3/10 could not be sent."
+  expect_no_out "Backup sent to Telegram"
+  expect_count "${shims}/store/111" '*' 2
+  grep -qF "Only 2 of the 10 parts of" "${shims}/messages" || fail "the incomplete upload was not reported"
+  [ ! -e "${BACKUP_DIR}/.tg-split" ] || fail "the parts folder was left behind after a failed part"
+  only_file "${BACKUP_DIR}/last" 'split_src-[0-9]*.dump' >/dev/null
+
+  # 0 never splits: the backup stays local.
+  fresh_backup_dir
+  rm -rf "${shims}/store"
+  TELEGRAM_SPLIT_SIZE_MB="0" run_backup
+  expect_rc 0 "TELEGRAM_SPLIT_SIZE_MB=0"
+  expect_out "Kept locally."
+  [ ! -e "${shims}/store" ] || fail "a backup was uploaded with TELEGRAM_SPLIT_SIZE_MB=0"
+
+  psql_su -d postgres -c "DROP DATABASE split_src WITH (FORCE)" -c "DROP DATABASE split_restored WITH (FORCE)"
+  rm -rf "${shims}"
+}
+
 main() {
   local names=("$@") name
   if [ "${#names[@]}" -eq 0 ] || [ "${names[0]}" = "all" ]; then
