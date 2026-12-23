@@ -30,9 +30,9 @@ func TestParseStamped(t *testing.T) {
 
 func TestObjectKey(t *testing.T) {
 	cases := map[string]string{
-		"":              "db/db-20261001-040000.dump.gpg",
+		"":            "db/db-20261001-040000.dump.gpg",
 		"tenant-test": "tenant-test/db/db-20261001-040000.dump.gpg",
-		"/a/b/":         "a/b/db/db-20261001-040000.dump.gpg",
+		"/a/b/":       "a/b/db/db-20261001-040000.dump.gpg",
 	}
 	for prefix, want := range cases {
 		if got := ObjectKey(prefix, "db", "db-20261001-040000.dump.gpg"); got != want {
