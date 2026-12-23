@@ -20,6 +20,11 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
   take. A `sendDocument` that runs out of time logs `timed out after <n> s` and the
   backup stays saved locally.
 
+### Changed
+- The Go binaries are built with Go 1.27 and the latest libraries: `gotd/td` 0.180.0
+  (from 0.134.0) in `tg-upload` and `minio-go` 7.4.1 in `s3-sync`, with their indirect
+  dependencies. This clears every advisory OSV listed for the previous versions.
+
 ### Fixed
 - The MTProto size limit is 2000 MiB (4000 parts of 512 KiB), not 2 GiB: a backup
   between the two was sent and refused by Telegram; it now goes in parts.

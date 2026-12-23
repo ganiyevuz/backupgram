@@ -12,7 +12,7 @@ Four parts, all baked into a Postgres-based image:
 - `rest-api/` — Go module `backupgram`: the `backupgram-api` HTTP server (packages `config`, `handlers`, `jobs`, `server`, `supervisor`, `httpx`, `backups`).
 - `s3-sync/` — Go module `s3sync` (only dependency: `minio-go`): the `s3-sync` binary for off-site copies — `sync`, `ls`, `get`, `latest`. A storage interface (minio-go implementation) plus pure functions (eligibility, key mapping, upload plan, prune decisions) that the unit tests drive with a fake storage.
 
-The three Go binaries are built in separate `golang:1.25-alpine` stages of each Dockerfile, all static (`CGO_ENABLED=0`). There is no lint toolchain for the Bash side; it's verified by end-to-end scenarios (`tests/scenarios.sh`, run locally with `tests/run-local.sh`) that the CI matrix (`.github/workflows/ci.yml`) runs against a live `postgres:16` service container. `monitoring/` holds the Grafana dashboard and Prometheus alert rules the metrics feed.
+The three Go binaries are built in separate `golang:1.27-alpine` stages of each Dockerfile, all static (`CGO_ENABLED=0`). There is no lint toolchain for the Bash side; it's verified by end-to-end scenarios (`tests/scenarios.sh`, run locally with `tests/run-local.sh`) that the CI matrix (`.github/workflows/ci.yml`) runs against a live `postgres:16` service container. `monitoring/` holds the Grafana dashboard and Prometheus alert rules the metrics feed.
 
 ## Runtime architecture
 

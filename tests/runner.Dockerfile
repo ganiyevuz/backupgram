@@ -1,6 +1,6 @@
 # Scenario runner for tests/run-local.sh: the client tools CI installs, on Debian.
 ARG PG_MAJOR=18
-FROM golang:1.25-alpine AS s3sync
+FROM golang:1.27-alpine AS s3sync
 WORKDIR /src
 COPY s3-sync/go.mod s3-sync/go.sum ./
 RUN go mod download

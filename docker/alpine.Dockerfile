@@ -2,7 +2,7 @@
 ARG BASETAG=alpine
 
 # --- Build the MTProto large-file uploader (static, native cross-compile) ---
-FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS tgbuilder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS tgbuilder
 WORKDIR /src
 COPY tg-upload/go.mod tg-upload/go.sum ./
 RUN go mod download
@@ -18,7 +18,7 @@ RUN --mount=type=secret,id=tg_default_api,required=false \
       -o /out/tg-upload .
 
 # --- Build the REST API control server (static, native cross-compile) ---
-FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS apibuilder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS apibuilder
 WORKDIR /src
 COPY rest-api/ ./
 ARG TARGETOS TARGETARCH TARGETVARIANT
@@ -27,7 +27,7 @@ RUN GOARM="$(echo "${TARGETVARIANT}" | sed 's/^v//')" \
     go build -trimpath -ldflags="-s -w" -o /out/backupgram-api .
 
 # --- Build the off-site uploader (static, native cross-compile) ---
-FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS s3builder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS s3builder
 WORKDIR /src
 COPY s3-sync/go.mod s3-sync/go.sum ./
 RUN go mod download

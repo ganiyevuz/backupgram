@@ -60,7 +60,7 @@ func runDownload(ctx context.Context, args []string) error {
 		fmt.Fprintf(os.Stderr, "tg-upload: ⬇️ downloading %s (message %d)...\n", name, *msgID)
 		if _, err := downloader.NewDownloader().
 			WithPartSize(512*1024).
-			Download(api, doc.AsInputDocumentFileLocation()).
+			Download(api, doc.AsInputDocumentFileLocation("")).
 			WithThreads(4).
 			ToPath(ctx, dest); err != nil {
 			return fmt.Errorf("download: %w", err)
