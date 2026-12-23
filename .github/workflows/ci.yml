@@ -270,6 +270,9 @@ jobs:
       - name: "Scenario: Telegram split and restore --from-telegram (stub tg-upload)"
         run: bash tests/scenarios.sh telegram_split_join
 
+      - name: "Scenario: Telegram smart routing (stub tg-upload and curl)"
+        run: bash tests/scenarios.sh telegram_smart_routing
+
       - name: Test pg_dump backup
         run: |
           rm -rf "$BACKUP_DIR" && mkdir -p "$BACKUP_DIR"

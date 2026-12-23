@@ -1134,7 +1134,7 @@ scenario_s3_list() {
 # Puts stub tg-upload and curl executables in DIR. The stub keeps each upload in
 # DIR/store/<chat>/<message id>/, with ids from 97 in chat 111 and from 500 in any other, and
 # serves it back to `tg-upload download`; an upload whose file name contains SHIM_FAIL fails.
-# curl's arguments (the Bot API messages) go to DIR/messages.
+# Each Bot API request (curl's stdin, which holds the URL, and its arguments) goes to DIR/messages.
 write_telegram_shims() {
   cat > "$1/tg-upload" <<'SHIM'
 #!/usr/bin/env bash
@@ -1174,9 +1174,8 @@ done
 SHIM
   cat > "$1/curl" <<'SHIM'
 #!/usr/bin/env bash
-cat > /dev/null
-printf '%s\n' "$*" >> "$(dirname "$0")/messages"
-echo '{"ok":true}'
+printf '%s %s\n' "$(cat)" "$*" >> "$(dirname "$0")/messages"
+echo '{"ok":true,"result":{"message_id":7,"document":{"file_id":"stub"}}}'
 SHIM
   chmod +x "$1/tg-upload" "$1/curl"
 }
@@ -1270,6 +1269,68 @@ scenario_telegram_split_join() {
   [ ! -e "${shims}/store" ] || fail "a backup was uploaded with TELEGRAM_SPLIT_SIZE_MB=0"
 
   psql_su -d postgres -c "DROP DATABASE split_src WITH (FORCE)" -c "DROP DATABASE split_restored WITH (FORCE)"
+  rm -rf "${shims}"
+}
+
+# TELEGRAM_UPLOAD_METHOD=smart picks the path by size, credentials and API URL. One dump of
+# 2-3 MiB; each case moves the two limits around it instead of making a bigger dump.
+scenario_telegram_smart_routing() {
+  local shims below=1048576 above=104857600
+  shims="$(mktemp -d)"
+  write_telegram_shims "${shims}"
+  psql_su -d postgres -c "DROP DATABASE IF EXISTS smart_src WITH (FORCE)" -c "CREATE DATABASE smart_src"
+  psql_su -d smart_src -c "CREATE TABLE smart_probe AS SELECT g AS id, repeat(md5(g::text), 32) AS body FROM generate_series(1, 2500) g"
+
+  export PATH="${shims}:${PATH}" POSTGRES_DB="smart_src" POSTGRES_EXTRA_OPTS="-Fc -Z0" BACKUP_SUFFIX=".dump"
+  export TELEGRAM_BOT_TOKEN="1:stub" TELEGRAM_CHAT_ID="111" TELEGRAM_API_ID="1" TELEGRAM_API_HASH="stub"
+  export TELEGRAM_USE_DEFAULT_API="FALSE" TELEGRAM_API_URL="https://api.telegram.org"
+  export TELEGRAM_NOTIFY_ON="success" TELEGRAM_UPLOAD_METHOD="smart" TELEGRAM_SPLIT_SIZE_MB="1"
+
+  # smart_case LABEL BOT_API_LIMIT MTPROTO_LIMIT DOCUMENTS UPLOADS — one backup, then the number
+  # of files the Bot API and tg-upload received. The backup is kept and succeeds in every case.
+  smart_case() {
+    local got=0
+    echo "  ── $1"
+    fresh_backup_dir
+    rm -rf "${shims}/store" "${shims}/messages"
+    TELEGRAM_MAX_SIZE="$2" TELEGRAM_MTPROTO_MAX_SIZE="$3" run_backup
+    expect_rc 0 "$1"
+    only_file "${BACKUP_DIR}/last" 'smart_src-[0-9]*.dump' >/dev/null
+    if [ -e "${shims}/messages" ]; then
+      got="$(awk '/\/sendDocument"/ { n++ } END { print n + 0 }' "${shims}/messages")"
+    fi
+    [ "${got}" = "$4" ] || fail "$1: ${got} Bot API document(s), expected $4"
+    expect_count "${shims}/store/111" '*' "$5"
+  }
+
+  smart_case "within the Bot API limit" "${above}" "${above}" 1 0
+  expect_out "✅ Backup sent to Telegram chat 111."
+
+  smart_case "over the Bot API limit, within one MTProto upload" "${below}" "${above}" 0 1
+  expect_out "✅ Backup sent to Telegram (MTProto)."
+
+  smart_case "over one MTProto upload" "${below}" "${below}" 0 3
+  expect_out "✅ Backup sent to Telegram in 3 parts (MTProto)."
+
+  TELEGRAM_SPLIT_SIZE_MB="0" smart_case "over one MTProto upload, splitting off" "${below}" "${below}" 0 0
+  expect_out "exceeds Telegram 50MB limit."
+
+  TELEGRAM_API_ID="" TELEGRAM_API_HASH="" smart_case "over the Bot API limit, no MTProto credentials" "${below}" "${above}" 0 0
+  expect_out "💡 Hint: set TELEGRAM_API_ID + TELEGRAM_API_HASH"
+
+  TELEGRAM_API_ID="" TELEGRAM_API_HASH="" smart_case "over one MTProto upload, no MTProto credentials" "${below}" "${below}" 0 0
+  expect_out "💡 Hint: set TELEGRAM_API_ID + TELEGRAM_API_HASH"
+
+  # A self-hosted Bot API server has no 50 MB limit: it gets the file whatever its size.
+  TELEGRAM_API_URL="http://bot-api.invalid:8081" smart_case "a self-hosted Bot API server" "${below}" "${below}" 1 0
+  grep -qF 'http://bot-api.invalid:8081/bot1:stub/sendDocument' "${shims}/messages" || fail "the document did not go to the self-hosted server"
+
+  # The contrast: botapi never uses MTProto, even with credentials.
+  TELEGRAM_UPLOAD_METHOD="botapi" smart_case "botapi mode, over the limit" "${below}" "${above}" 0 0
+  expect_out "exceeds Telegram 50MB limit."
+  expect_no_out "💡 Hint"
+
+  psql_su -d postgres -c "DROP DATABASE smart_src WITH (FORCE)"
   rm -rf "${shims}"
 }
 
