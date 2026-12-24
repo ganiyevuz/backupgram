@@ -12,7 +12,8 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
 - The image build checks the downloaded `go-cron` against a fixed SHA-256, and stops when it
   differs. The Debian images now carry the static build, as the Alpine ones do: the same
   program, and one that can be rebuilt byte for byte from its source.
-- The workflow step that holds the Docker Hub token runs its third-party image by digest.
+- The workflow step that holds the Docker Hub token runs its third-party image by digest, and
+  every GitHub Action is pinned to a commit; Dependabot proposes the updates.
 
 ## [2026.12.3] - 2026-12-24
 

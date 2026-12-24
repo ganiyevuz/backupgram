@@ -1,0 +1,17 @@
+# Keeps the actions in .github/workflows, pinned by commit, up to date. It does not cover what
+# is pinned by checksum or digest: go-cron, promtool and the image in pushrm.yml.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # A release that turns out to be bad is usually withdrawn within days.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+    groups:
+      # One pull request for the small updates, one each for a new major version.
+      minor-and-patch:
+        update-types: [minor, patch]
