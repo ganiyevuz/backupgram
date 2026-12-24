@@ -117,6 +117,10 @@ func validateDumpOpts(s string) error {
 		name, value, attached := word, "", false
 		if strings.HasPrefix(word, "--") {
 			name, value, attached = strings.Cut(word, "=")
+		} else if strings.HasPrefix(word, "-t") && len(word) > 2 {
+			// pg_dumpall (cluster mode) reads -t as a switch, so it would take the rest of
+			// the word as more options: -thx is -t -h x, another server.
+			return fmt.Errorf("write -t with a space before its value, or --table=")
 		} else if len(word) > 2 {
 			name, value, attached = word[:2], word[2:], true
 		}

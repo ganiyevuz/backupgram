@@ -293,7 +293,7 @@ the reason. A value in the container's environment is not checked.
 
 Refused in `POSTGRES_EXTRA_OPTS`: connection options (`-h`, `-p`, `-U`, `-d`, `--role`),
 files (`-f`, `--filter`), `--include-foreign-data`, abbreviated or combined options
-(`--form=c`, `-Ox`: write `-O -x`), and quotes or backslashes in a value. Set those in the
+(`--form=c`, `-Ox`: write `-O -x`), `-t` without a space before its value, and quotes or backslashes in a value. Set those in the
 container's environment.
 
 An override that an older version saved and that would be refused now stays in force, and

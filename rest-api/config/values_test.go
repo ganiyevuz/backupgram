@@ -38,6 +38,8 @@ func TestValidatePatchRefusesUnsafeValues(t *testing.T) {
 			"--fil=x", "-Ox", "x", "-", "--", "--no-owner=x",
 			// missing or bad values, an option in place of a value
 			"-n", "--schema", "--schema=", "-n --file=x", "-n -fx", "-Fx", "-Z x;y",
+			// pg_dumpall reads -t as a switch, and the rest as more options
+			"-thx", "-tfx", "-tUx", "-tpublic",
 			// quotes, and a blank that only Go would split at
 			`-n "a`, `-n a\`, "-n `x`", "-O\u00a0--file=x", "-Fc\tx",
 		},
