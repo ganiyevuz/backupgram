@@ -14,6 +14,8 @@ if [ -d "${HOOKS_DIR}" ]; then
 fi
 
 source "${SCRIPT_DIR}/env.sh"
+# shellcheck source=scripts/lib/db.sh
+source "${SCRIPT_DIR}/lib/db.sh"
 # shellcheck source=scripts/lib/layout.sh
 source "${SCRIPT_DIR}/lib/layout.sh"
 # shellcheck source=scripts/lib/dump.sh
@@ -390,6 +392,11 @@ send_telegram_message() {
 # and link it into the other folders. Any failure keeps the previous dump.
 backup_database() {
   local db="$1" name part file
+  # The name becomes part of file names: with a slash it would point into another folder.
+  if [[ "${db}" == */* ]]; then
+    echo "❌ ${db}: a database name with a slash cannot be backed up." >&2
+    return 1
+  fi
   name="$(final_name "${db}")"
   part="${BACKUP_DIR}/last/.${name}.part"
   file="${BACKUP_DIR}/last/${name}"

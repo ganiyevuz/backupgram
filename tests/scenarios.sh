@@ -1131,6 +1131,65 @@ scenario_s3_list() {
   expect_out "list --s3 needs S3_BUCKET"
 }
 
+# A database name is only ever a name: libpq would read `dbname=database` as a connection
+# string for another database. Quotes and backslashes survive; a slash is refused.
+scenario_database_names() {
+  fresh_backup_dir
+  local odd="dbname=database" target="dbname=restored" name file
+  local names=("${odd}" "it's" 'back\slash' "sla/sh")
+  for name in "${names[@]}" "${target}"; do
+    psql_su -d postgres -c "DROP DATABASE IF EXISTS \"${name}\" WITH (FORCE)"
+  done
+  for name in "${names[@]}"; do
+    psql_su -d postgres -c "CREATE DATABASE \"${name}\""
+  done
+  psql_su -d "dbname='${odd}'" -c "CREATE TABLE name_probe AS SELECT 7 AS i"
+
+  export POSTGRES_DB_AUTODISCOVER="TRUE" POSTGRES_EXTRA_OPTS="-Fc" BACKUP_SUFFIX=".dump"
+  run_backup
+  expect_rc 1 "a run with a database name that holds a slash"
+  expect_out "❌ sla/sh: a database name with a slash cannot be backed up."
+  expect_out " 1 failed, 0 skipped"
+  only_file "${BACKUP_DIR}/last" "it's-[0-9]*.dump" >/dev/null
+  only_file "${BACKUP_DIR}/last" 'back\\slash-[0-9]*.dump' >/dev/null
+  file="$(only_file "${BACKUP_DIR}/last" "${odd}-[0-9]*.dump")"
+  pg_restore -l "${file}" | grep 'TABLE DATA public name_probe' >/dev/null \
+    || fail "the dump named after ${odd} holds another database"
+
+  set +e
+  RUN_OUT="$(bash "${RESTORE_SH}" "${file}" "${target}" < /dev/null 2>&1)"
+  RUN_RC=$?
+  set -e
+  printf '%s\n' "${RUN_OUT}" | sed 's/^/    │ /'
+  expect_rc 0 "restore into ${target}"
+  [ "$(psql_su -d "dbname='${target}'" -tAc 'SELECT i FROM name_probe')" = "7" ] || fail "the restore did not reach ${target}"
+
+  for name in "${names[@]}" "${target}"; do
+    psql_su -d postgres -c "DROP DATABASE \"${name}\" WITH (FORCE)"
+  done
+}
+
+# The row-level-security guard never runs a database's own functions: the owner sets a
+# search_path that puts a look-alike of a built-in first.
+scenario_rls_guard_search_path() {
+  fresh_backup_dir
+  psql_su -d postgres -c "DROP DATABASE IF EXISTS guard_path WITH (FORCE)" -c "DROP ROLE IF EXISTS guard_reader" \
+    -c "CREATE ROLE guard_reader" -c "CREATE DATABASE guard_path"
+  # shellcheck disable=SC2016  # $$ quotes the function body
+  psql_su -d guard_path -c "CREATE SCHEMA own" \
+    -c 'CREATE FUNCTION own.pg_has_role(name, oid, text) RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN RAISE NOTICE '"'LOOKALIKE RAN'"'; RETURN true; END $$' \
+    -c "CREATE TABLE t (i int)" -c "ALTER TABLE t ENABLE ROW LEVEL SECURITY" \
+    -c "CREATE POLICY p ON t FOR SELECT TO guard_reader USING (true)" \
+    -c "ALTER DATABASE guard_path SET search_path = own, pg_catalog, public"
+  # The fixture works: without the guard's own search_path the look-alike does run.
+  psql_su -d guard_path -c "SELECT pg_has_role(current_user, 0::oid, 'USAGE')" 2>&1 | grep 'LOOKALIKE RAN' >/dev/null \
+    || fail "the look-alike function is not reached by an unqualified call"
+  POSTGRES_DB="guard_path" BACKUP_RLS_GUARD="TRUE" run_backup
+  expect_rc 0 "a guarded backup"
+  expect_no_out "LOOKALIKE RAN"
+  psql_su -d postgres -c "DROP DATABASE guard_path WITH (FORCE)" -c "DROP ROLE guard_reader"
+}
+
 # Puts stub tg-upload and curl executables in DIR. The stub keeps each upload in
 # DIR/store/<chat>/<message id>/, with ids from 97 in chat 111 and from 500 in any other, and
 # serves it back to `tg-upload download`; an upload whose file name contains SHIM_FAIL fails.

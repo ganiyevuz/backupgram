@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 A Docker image that runs automated PostgreSQL backups on a cron schedule, with rotating retention, Telegram delivery, optional GPG encryption, webhooks, an optional REST control API, Prometheus metrics with a Grafana dashboard, off-site copies to S3-compatible storage, and built-in restore tooling. Published as `ganiyevuz/backupgram:<pg-version>[-alpine]` for 4 PostgreSQL versions (15–18) × 2 base images (Debian/Alpine) × 2 platforms (amd64, arm64).
 
 Four parts, all baked into a Postgres-based image:
-- `scripts/` + `hooks/` — Bash; the backup/restore logic itself. `backup.sh` sources its helpers from `scripts/lib/` (`layout.sh`, `dump.sh`, `discover.sh`, `rls_guard.sh`, `metrics.sh`, `s3.sh`).
+- `scripts/` + `hooks/` — Bash; the backup/restore logic itself. `backup.sh` sources its helpers from `scripts/lib/` (`db.sh`, `layout.sh`, `dump.sh`, `discover.sh`, `rls_guard.sh`, `metrics.sh`, `s3.sh`).
 - `tg-upload/` — Go module `tgupload`: MTProto uploader for Telegram files >50MB (up to 2000 MiB each), and the downloader behind `restore --from-telegram` (`tg-upload download`).
 - `rest-api/` — Go module `backupgram`: the `backupgram-api` HTTP server (packages `config`, `handlers`, `jobs`, `server`, `supervisor`, `httpx`, `backups`).
 - `s3-sync/` — Go module `s3sync` (only dependency: `minio-go`): the `s3-sync` binary for off-site copies — `sync`, `ls`, `get`, `latest`. A storage interface (minio-go implementation) plus pure functions (eligibility, key mapping, upload plan, prune decisions) that the unit tests drive with a fake storage.
@@ -133,5 +133,6 @@ The REST API CI step shows how to run `backupgram-api` outside the image: `go bu
 - **Never end a pipeline in `grep -q` when its first stage may still be writing**: `grep -q` exits at the first match and `pipefail` turns the writer's SIGPIPE into a failure. Capture the output first, or use `awk` / `grep >/dev/null`.
 - `pg_dump`/`pg_dumpall` invocations are unquoted-on-purpose to word-split `POSTGRES_EXTRA_OPTS` — keep the `# shellcheck disable=SC2086` directives when touching those lines, and keep pathname expansion off (`set -f`) around them so a glob in `POSTGRES_EXTRA_OPTS` is never expanded against files.
 - User-facing output uses emoji status prefixes (✅ ❌ ⚠️ 🔒) and `────`/`════` rule lines; match the surrounding style.
+- Never pass a database name to `psql`/`pg_dump`/`pg_restore -d` as it is: libpq reads a value with `=` or a `postgres://` scheme as a whole connection string. Use `db_conninfo` (`scripts/lib/db.sh`). SQL that runs inside a backed-up database sets `search_path = pg_catalog` first (`rls_guard.sh`), because the database owner chooses the default.
 - Secrets resolve via `*_FILE` (Docker secrets) taking precedence over the plain env var — preserve that precedence when adding new credentials.
 - Telegram's 50MB limit is enforced **only** when `TELEGRAM_API_URL` is the official `https://api.telegram.org`; a custom self-hosted Bot API URL bypasses the check.

@@ -25,6 +25,15 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
   (from 0.134.0) in `tg-upload` and `minio-go` 7.4.1 in `s3-sync`, with their indirect
   dependencies. This clears every advisory OSV listed for the previous versions.
 
+### Security
+- Database names are always passed to `pg_dump`, `psql` and `pg_restore` as names, never
+  as connection strings: with `POSTGRES_DB_AUTODISCOVER=TRUE`, or in a restore whose target
+  comes from the file name, a specially named database could redirect the connection, and
+  the backup login's password with it. A database whose name contains `/` now fails (the
+  others still run) instead of being written outside its folder.
+- `BACKUP_RLS_GUARD` runs its checks with `search_path = pg_catalog`, so functions defined
+  in the backed-up database can never stand in for the built-in ones.
+
 ### Fixed
 - The MTProto size limit is 2000 MiB (4000 parts of 512 KiB), not 2 GiB: a backup
   between the two was sent and refused by Telegram; it now goes in parts.

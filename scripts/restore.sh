@@ -12,6 +12,8 @@ set -Eeo pipefail
 # The real directory of this script: /restore.sh and /usr/local/bin/restore are symlinks.
 SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
 source "${SCRIPT_DIR}/env.sh"
+# shellcheck source=scripts/lib/db.sh
+source "${SCRIPT_DIR}/lib/db.sh"
 # shellcheck source=scripts/lib/s3.sh
 source "${SCRIPT_DIR}/lib/s3.sh"
 
@@ -406,12 +408,13 @@ fi
 # Step 3: Restore based on format
 echo "🔄 Restoring ${TARGET_DB}..."
 RESTORE_START=$(date +%s)
+TARGET_CONN="$(db_conninfo "${TARGET_DB}")"
 RESTORING="TRUE"
 
 if [ -d "${RESTORE_FILE}" ]; then
   # Directory format backup
   echo "📂 Detected directory format backup."
-  if ! pg_restore -d "${TARGET_DB}" --clean --if-exists "${RESTORE_FILE}" 2>&1; then
+  if ! pg_restore -d "${TARGET_CONN}" --clean --if-exists "${RESTORE_FILE}" 2>&1; then
     echo "⚠️ pg_restore completed with warnings (this is often normal for --clean on first restore)."
   fi
 elif [[ "${RESTORE_NAME}" == *.sql.gz ]]; then
@@ -422,20 +425,20 @@ elif [[ "${RESTORE_NAME}" == *.sql.gz ]]; then
     backup_stream | gunzip -c | psql -d postgres \
       || stream_failure "$?" "${PIPESTATUS[@]}" || exit $?
   else
-    backup_stream | gunzip -c | psql -d "${TARGET_DB}" \
+    backup_stream | gunzip -c | psql -d "${TARGET_CONN}" \
       || stream_failure "$?" "${PIPESTATUS[@]}" || exit $?
   fi
 elif [[ "${RESTORE_NAME}" == *.sql ]]; then
   # Plain SQL dump
   echo "📄 Detected plain SQL dump."
-  backup_stream | psql -d "${TARGET_DB}" \
+  backup_stream | psql -d "${TARGET_CONN}" \
     || stream_failure "$?" "${PIPESTATUS[@]}" || exit $?
 elif [ "${STREAM_DECRYPT}" = "TRUE" ] && [[ "${RESTORE_NAME}" == *.tar ]]; then
   # Tar archive from gpg or the bucket: pg_restore leaves its tail unread (see
   # stream_failure), so the rest is read after it and pg_restore's status is kept.
   echo "📦 Attempting pg_restore (archive format)..."
   backup_stream | (
-    if pg_restore -d "${TARGET_DB}" --clean --if-exists 2>&1; then rc=0; else rc=$?; fi
+    if pg_restore -d "${TARGET_CONN}" --clean --if-exists 2>&1; then rc=0; else rc=$?; fi
     cat >/dev/null
     exit "${rc}"
   ) \
@@ -444,13 +447,13 @@ elif [ "${STREAM_DECRYPT}" = "TRUE" ] && [[ "${RESTORE_NAME}" == *.tar ]]; then
 elif [ "${STREAM_DECRYPT}" = "TRUE" ]; then
   # Custom-format archive from gpg or the bucket, straight into pg_restore
   echo "📦 Attempting pg_restore (archive format)..."
-  backup_stream | pg_restore -d "${TARGET_DB}" --clean --if-exists 2>&1 \
+  backup_stream | pg_restore -d "${TARGET_CONN}" --clean --if-exists 2>&1 \
     || stream_failure "$?" "${PIPESTATUS[@]}" \
     || echo "⚠️ pg_restore completed with warnings."
 else
   # Try pg_restore (custom/archive format)
   echo "📦 Attempting pg_restore (archive format)..."
-  if ! pg_restore -d "${TARGET_DB}" --clean --if-exists "${RESTORE_FILE}" 2>&1; then
+  if ! pg_restore -d "${TARGET_CONN}" --clean --if-exists "${RESTORE_FILE}" 2>&1; then
     echo "⚠️ pg_restore completed with warnings."
   fi
 fi

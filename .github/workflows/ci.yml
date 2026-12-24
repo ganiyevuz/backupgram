@@ -273,6 +273,12 @@ jobs:
       - name: "Scenario: Telegram smart routing (stub tg-upload and curl)"
         run: bash tests/scenarios.sh telegram_smart_routing
 
+      - name: "Scenario: database names are never connection strings"
+        run: bash tests/scenarios.sh database_names
+
+      - name: "Scenario: the RLS guard ignores the database's search_path"
+        run: bash tests/scenarios.sh rls_guard_search_path
+
       - name: Test pg_dump backup
         run: |
           rm -rf "$BACKUP_DIR" && mkdir -p "$BACKUP_DIR"

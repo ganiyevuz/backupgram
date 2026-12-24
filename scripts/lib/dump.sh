@@ -130,15 +130,15 @@ dump_to_part() {
       ;;
     directory)
       # shellcheck disable=SC2086
-      pg_dump -d "${db}" -f "${part}" ${DUMP_OPTS} ${EXCLUDE_ARGS} || rc=1
+      pg_dump -d "$(db_conninfo "${db}")" -f "${part}" ${DUMP_OPTS} ${EXCLUDE_ARGS} || rc=1
       ;;
     *)
       if dump_encrypted; then
         # shellcheck disable=SC2086
-        pg_dump -d "${db}" ${DUMP_OPTS} ${EXCLUDE_ARGS} | gpg_encrypt_to "${part}" || rc=1
+        pg_dump -d "$(db_conninfo "${db}")" ${DUMP_OPTS} ${EXCLUDE_ARGS} | gpg_encrypt_to "${part}" || rc=1
       else
         # shellcheck disable=SC2086
-        pg_dump -d "${db}" -f "${part}" ${DUMP_OPTS} ${EXCLUDE_ARGS} || rc=1
+        pg_dump -d "$(db_conninfo "${db}")" -f "${part}" ${DUMP_OPTS} ${EXCLUDE_ARGS} || rc=1
       fi
       ;;
   esac
