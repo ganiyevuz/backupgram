@@ -23,9 +23,9 @@ func TestWriteStatus(t *testing.T) {
 	}
 	want := "result ok 1795410000\n" +
 		"databases 3\n" +
-		"newest alpha 1795406400 10 p/alpha/alpha-20261123-040000.dump.gpg\n" +
-		"newest db 1795406400 10 p/db/db-20261123-040000.dump.gpg\n" +
-		"newest zeta 0 0 -\n"
+		"newest\talpha\t1795406400\t10\tp/alpha/alpha-20261123-040000.dump.gpg\n" +
+		"newest\tdb\t1795406400\t10\tp/db/db-20261123-040000.dump.gpg\n" +
+		"newest\tzeta\t0\t0\t-\n"
 	if string(raw) != want {
 		t.Errorf("status =\n%s\nwant\n%s", raw, want)
 	}

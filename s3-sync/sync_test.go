@@ -143,7 +143,7 @@ func TestRunSyncStatusRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(path)
-	if !strings.Contains(string(raw), "\ndatabases 1\nnewest db ") || !strings.HasPrefix(string(raw), "result ok ") {
+	if !strings.Contains(string(raw), "\ndatabases 1\nnewest\tdb\t") || !strings.HasPrefix(string(raw), "result ok ") {
 		t.Errorf("status = %s", raw)
 	}
 }

@@ -53,15 +53,15 @@ render_offsite_metrics() {
   l="project=\"$(prom_escape "${PROJECT_NAME}")\""
   read -r _ result finished < <(grep '^result ' "${S3_STATUS_FILE}" || true) || true
   read -r _ databases < <(grep '^databases ' "${S3_STATUS_FILE}" || true) || true
-  newest="$(grep '^newest ' "${S3_STATUS_FILE}" || true)"
+  newest="$(grep $'^newest\t' "${S3_STATUS_FILE}" || true)"
   prom_header backupgram_offsite_last_timestamp_seconds "When the newest off-site dump of the database was taken (Unix time)."
-  while read -r _ db stamp bytes _; do
+  while IFS=$'\t' read -r _ db stamp bytes _; do
     if [ -n "${db}" ]; then
       echo "backupgram_offsite_last_timestamp_seconds{${l},database=\"$(prom_escape "${db}")\"} ${stamp}"
     fi
   done <<< "${newest}"
   prom_header backupgram_offsite_last_size_bytes "Size of the newest off-site dump of the database."
-  while read -r _ db stamp bytes _; do
+  while IFS=$'\t' read -r _ db stamp bytes _; do
     if [ -n "${db}" ]; then
       echo "backupgram_offsite_last_size_bytes{${l},database=\"$(prom_escape "${db}")\"} ${bytes}"
     fi

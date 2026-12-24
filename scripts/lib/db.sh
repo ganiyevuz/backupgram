@@ -11,3 +11,15 @@ db_conninfo() {
   name="${name//\'/\\\'}"
   printf "dbname='%s'" "${name}"
 }
+
+# Prints the names separated by spaces, for messages; one with a space in it goes in quotes.
+join_names() {
+  local name out=""
+  for name in "$@"; do
+    if [[ "${name}" == *[[:space:]]* ]]; then
+      name="\"${name}\""
+    fi
+    out+="${out:+ }${name}"
+  done
+  printf '%s' "${out}"
+}

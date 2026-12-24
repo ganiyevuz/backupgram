@@ -291,6 +291,9 @@ jobs:
       - name: "Scenario: cluster and -latest inside a database name"
         run: bash tests/scenarios.sh lookalike_names
 
+      - name: "Scenario: database names with spaces"
+        run: bash tests/scenarios.sh names_with_spaces
+
       - name: "Scenario: the webhook hook never prints its URL"
         run: bash tests/scenarios.sh webhook_hides_url
 

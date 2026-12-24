@@ -119,7 +119,7 @@ retention), `dump.sh` (format detection, streaming dump, verification),
 
 - **Sourced** by `backup.sh` / `restore.sh` — validates required vars, resolves
   `*_FILE` Docker-secret variants, exports `PGUSER`/`PGPASSWORD`/`PGHOST`/`PGPORT`,
-  splits comma-separated `POSTGRES_DB` into `$POSTGRES_DBS`, and computes
+  splits comma-separated `POSTGRES_DB` into `$POSTGRES_DBS` (one entry per line), and computes
   retention thresholds.
 - **Executed** standalone (as `/env.sh`) by `init.sh` for startup validation —
   so it both `export`s vars and `exit 1`s on bad config.
@@ -353,6 +353,7 @@ newest <db> <stamp unix time> <bytes> <key>        # one per database with a dum
 newest <db> 0 0 -                                  # ... when the bucket holds none of its dumps
 ```
 
+The fields of a `newest` line are separated by tabs (a database name may hold spaces).
 There are no `newest` lines when that final listing failed. The `databases` line is a
 local count, written whenever `last/` was read (also after a failed listing or at the
 time limit). A sync that finds no dump there warns (`⚠️ off-site prune skipped: …`, or

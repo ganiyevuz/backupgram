@@ -54,8 +54,9 @@ fi
 # Results per database, for the metrics
 BACKUP_SUCCESS=0
 BACKUP_FAILED=0
-FAILED_DBS=""
-DISCOVER_SKIPPED=""
+DBS=()
+FAILED_DBS=()
+DISCOVER_SKIPPED=()
 declare -A DB_OK=() DB_SECONDS=()
 
 # A run that stops before the databases: record it as failed, exit 1.
@@ -84,13 +85,19 @@ if ! pg_isready -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -t "${POSTGRES_CONN
 fi
 echo "✅ Database is reachable."
 
-# Auto-discover databases (opt-in). Runs only after connectivity is confirmed.
-if [ "${POSTGRES_DB_AUTODISCOVER}" = "TRUE" ]; then
-  if [ "${POSTGRES_CLUSTER}" = "TRUE" ]; then
+# The databases to back up (DBS): the whole cluster, auto-discovered (opt-in), or POSTGRES_DB.
+# Runs only after connectivity is confirmed.
+if [ "${POSTGRES_CLUSTER}" = "TRUE" ]; then
+  if [ "${POSTGRES_DB_AUTODISCOVER}" = "TRUE" ]; then
     echo "ℹ️ Auto-discover ignored: cluster mode dumps the whole cluster via pg_dumpall."
-  elif ! discover_databases; then
+  fi
+  DBS=("cluster")
+elif [ "${POSTGRES_DB_AUTODISCOVER}" = "TRUE" ]; then
+  if ! discover_databases; then
     abort_run
   fi
+else
+  configured_databases
 fi
 
 # Check available disk space (default minimum: 100MB)
@@ -445,14 +452,6 @@ backup_database() {
   fi
 }
 
-if [ "${POSTGRES_CLUSTER}" = "TRUE" ]; then
-  POSTGRES_DBS="cluster"
-fi
-
-set -f
-# shellcheck disable=SC2206
-DBS=(${POSTGRES_DBS})
-set +f
 for DB in "${DBS[@]}"; do
   DB_START_TIME=$(date +%s)
   if backup_database "${DB}"; then
@@ -460,7 +459,7 @@ for DB in "${DBS[@]}"; do
     DB_OK["${DB}"]=1
   else
     BACKUP_FAILED=$((BACKUP_FAILED + 1))
-    FAILED_DBS="${FAILED_DBS} ${DB}"
+    FAILED_DBS+=("${DB}")
     DB_OK["${DB}"]=0
   fi
   DB_SECONDS["${DB}"]=$(( $(date +%s) - DB_START_TIME ))
@@ -507,9 +506,9 @@ write_metrics "${RUN_RC}" || echo "⚠️ Could not write the metrics." >&2
 BACKUP_END_TIME=$(date +%s)
 BACKUP_DURATION=$((BACKUP_END_TIME - BACKUP_START_TIME))
 echo "────────────────────────────────────────"
-echo "Backup completed in ${BACKUP_DURATION}s: ${BACKUP_SUCCESS} succeeded, ${BACKUP_FAILED} failed, $(wc -w <<< "${DISCOVER_SKIPPED}" | tr -d ' ') skipped"
+echo "Backup completed in ${BACKUP_DURATION}s: ${BACKUP_SUCCESS} succeeded, ${BACKUP_FAILED} failed, ${#DISCOVER_SKIPPED[@]} skipped"
 if [ "${BACKUP_FAILED}" -gt 0 ]; then
-  echo "❌ Failed: $(echo "${FAILED_DBS}" | xargs)" >&2
+  echo "❌ Failed: $(join_names "${FAILED_DBS[@]}")" >&2
 fi
 echo "────────────────────────────────────────"
 
@@ -531,7 +530,7 @@ if [ "${TELEGRAM_NOTIFY_ON}" != "none" ]; then
   if [ "${BACKUP_FAILED}" -gt 0 ] && [ "${TELEGRAM_NOTIFY_ON}" != "success" ]; then
     send_telegram_message "❌ *Backup Failed*${PROJECT_LABEL}
 Host: \`${POSTGRES_HOST}\`
-Failed: \`$(echo "${FAILED_DBS}" | xargs)\`
+Failed: \`$(join_names "${FAILED_DBS[@]}")\`
 Time: $(date +'%Y-%m-%d %H:%M:%S')
 Duration: ${BACKUP_DURATION}s"
   elif [ "${BACKUP_FAILED}" -eq 0 ] && [ "${TELEGRAM_NOTIFY_ON}" = "all" ]; then

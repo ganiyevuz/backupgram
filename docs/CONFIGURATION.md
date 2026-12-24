@@ -47,6 +47,11 @@ precedence over the plain variable.
 > `POSTGRES_CLUSTER=TRUE`, cluster mode wins and auto-discover is ignored (with a
 > log note). An empty discovered set aborts the run. `POSTGRES_DB_INCLUDE` and
 > `POSTGRES_DB_EXCLUDE` are ignored (with a log note) when auto-discover is off.
+>
+> **Names with spaces.** `POSTGRES_DB`, `POSTGRES_DB_INCLUDE` and `POSTGRES_DB_EXCLUDE`
+> take such a name as it is: `POSTGRES_DB="mydb,my shop"`. An entry with spaces that is
+> not the name of a database on the server (or, for `POSTGRES_DB_INCLUDE`, a pattern that
+> matches one) is read as several names, with a log note.
 > The patterns are matched in Bash, never put into SQL.
 
 > The local `pg_dump` client major version must match the server. Pick the image

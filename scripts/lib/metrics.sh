@@ -12,15 +12,16 @@ prom_escape() {
   printf '%s' "${s}"
 }
 
-# "<database> <mtime> <bytes>" for the newest stamped entry of each database in last/.
+# "<mtime>/<bytes>/<database>" for the newest stamped entry of each database in last/
+# (a name may hold spaces; it never holds a slash).
 newest_per_database() {
   local f n
   for f in "${BACKUP_DIR}/last/"*; do
     [ -e "${f}" ] || continue
     n="$(basename "${f}")"
     [[ "${n}" =~ ^(.+)-[0-9]{8}-[0-9]{6}\. ]] || continue
-    printf '%s %s %s\n' "${BASH_REMATCH[1]}" "$(stat -c %Y "${f}")" "$(get_size_bytes "${f}")"
-  done | sort -k1,1 -k2,2nr | awk '!seen[$1]++'
+    printf '%s/%s/%s\n' "$(stat -c %Y "${f}")" "$(get_size_bytes "${f}")" "${BASH_REMATCH[1]}"
+  done | sort -t/ -k3,3 -k1,1nr | awk -F/ '!seen[$3]++'
 }
 
 # Prints one gauge's HELP and TYPE lines.
@@ -37,20 +38,20 @@ render_metrics() {
   newest="$(newest_per_database)"
 
   prom_header backupgram_backup_last_timestamp_seconds "When the newest dump of the database in last/ was written (Unix time)."
-  while read -r db mtime size; do
+  while IFS=/ read -r mtime size db; do
     [ -n "${db}" ] && echo "backupgram_backup_last_timestamp_seconds{${l},database=\"$(prom_escape "${db}")\"} ${mtime}"
   done <<< "${newest}"
   prom_header backupgram_backup_last_size_bytes "Size of the newest dump of the database in last/."
-  while read -r db mtime size; do
+  while IFS=/ read -r mtime size db; do
     [ -n "${db}" ] && echo "backupgram_backup_last_size_bytes{${l},database=\"$(prom_escape "${db}")\"} ${size}"
   done <<< "${newest}"
 
   prom_header backupgram_backup_success "1 when the database's dump succeeded in the most recent run, else 0."
-  while read -r db; do
+  while IFS= read -r db; do
     [ -n "${db}" ] && echo "backupgram_backup_success{${l},database=\"$(prom_escape "${db}")\"} ${DB_OK[${db}]}"
   done < <(printf '%s\n' "${!DB_OK[@]}" | sort)
   prom_header backupgram_backup_duration_seconds "How long the database's dump took in the most recent run."
-  while read -r db; do
+  while IFS= read -r db; do
     [ -n "${db}" ] && echo "backupgram_backup_duration_seconds{${l},database=\"$(prom_escape "${db}")\"} ${DB_SECONDS[${db}]}"
   done < <(printf '%s\n' "${!DB_SECONDS[@]}" | sort)
 
@@ -67,7 +68,7 @@ render_metrics() {
   prom_header backupgram_run_databases "Databases in the most recent run, by result."
   echo "backupgram_run_databases{${l},result=\"ok\"} ${BACKUP_SUCCESS:-0}"
   echo "backupgram_run_databases{${l},result=\"failed\"} ${BACKUP_FAILED:-0}"
-  echo "backupgram_run_databases{${l},result=\"skipped\"} $(wc -w <<< "${DISCOVER_SKIPPED}" | tr -d ' ')"
+  echo "backupgram_run_databases{${l},result=\"skipped\"} ${#DISCOVER_SKIPPED[@]}"
 
   prom_header backupgram_backup_files "Backups kept per folder (-latest links and dot files excluded)."
   for slot in last daily weekly monthly; do

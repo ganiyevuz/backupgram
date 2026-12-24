@@ -59,7 +59,9 @@ if [ "${POSTGRES_DB_AUTODISCOVER}" = "TRUE" ]; then
   # shellcheck disable=SC2034
   POSTGRES_DBS=""
 elif [ -z "${POSTGRES_DB_FILE}" ]; then
-  POSTGRES_DBS="${POSTGRES_DB//,/ }"
+  # One entry per line; backup.sh splits an entry with spaces (configured_databases).
+  # shellcheck disable=SC2034
+  POSTGRES_DBS="${POSTGRES_DB//,/$'\n'}"
 elif [ -r "${POSTGRES_DB_FILE}" ]; then
   # shellcheck disable=SC2034
   POSTGRES_DBS="$(cat "${POSTGRES_DB_FILE}")"
