@@ -8,6 +8,8 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
 
 ## [Unreleased]
 
+## [2026.12.3] - 2026-12-24
+
 ### Fixed
 - One dump too large to upload within `S3_SYNC_TIMEOUT` no longer keeps the other databases'
   newest dumps from reaching the bucket: every sync tried it before the databases that sort
