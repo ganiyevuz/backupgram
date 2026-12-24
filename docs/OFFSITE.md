@@ -220,8 +220,9 @@ Local restores and `list` work as before; `restore --from-s3` exits `1` with
 - **One deployment per backup folder.** With `S3_BUCKET` on the backup service *and*
   an uploader on the same folder, both sync, and both export the same
   `backupgram_offsite_*` series.
-- **The uploader must be able to read the dumps.** With `BACKUP_GID` the folders are
-  mode `2750` and the files `0640` for that group: give the uploader the group
+- **The uploader must be able to read the dumps.** Without `BACKUP_GID` only their owner
+  can (`0600`), so run it as the same user as the backup service. With `BACKUP_GID` the
+  folders are mode `2750` and the files `0640` for that group: give the uploader the group
   (`group_add: ["<BACKUP_GID>"]`) or run it as root. The image runs as root unless you
   set `user:`.
 - **One `S3_PREFIX` per server**, as with one `BACKUP_DIR` per server. Pruning treats

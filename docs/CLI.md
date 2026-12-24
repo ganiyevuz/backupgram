@@ -127,6 +127,18 @@ Requires `TELEGRAM_API_ID` / `TELEGRAM_API_HASH` / `TELEGRAM_BOT_TOKEN`. The
 backup is downloaded over MTProto (parts are joined first), then restored through
 the normal decrypt / auto-detect pipeline.
 
+### Restore an unencrypted remote dump
+
+With `BACKUP_ENCRYPTION_KEY` set, a dump from Telegram or the bucket must be encrypted.
+One without `.gpg`, or named `.gpg` but not really encrypted, is refused with exit `1`:
+a restore runs the SQL inside the dump, and anyone who can post in the chat or write to
+the bucket could have put it there. For a dump of your own from before encryption was on,
+clear the key for that one command:
+
+```sh
+docker exec -it -e BACKUP_ENCRYPTION_KEY= my-backup restore --from-telegram 4521
+```
+
 ### Restore from the off-site bucket
 
 Disaster recovery from an [S3 bucket](OFFSITE.md) (needs `S3_BUCKET` and its

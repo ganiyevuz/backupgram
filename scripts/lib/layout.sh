@@ -3,13 +3,16 @@
 # finished dump into daily/weekly/monthly, and retention. Uses BACKUP_DIR, the
 # run variables (STAMP, RUN_*) and the KEEP_* thresholds computed in env.sh.
 
-# Creates the folders (group BACKUP_GID, setgid 2750, files 0640 when set) and
+# Creates the folders (group BACKUP_GID, setgid 2750, files 0640 when set; without it only
+# the owner can read what the run writes: a dump holds the whole database) and
 # removes .part files a killed run left behind. Runs only with the lock held, so
 # no live run's .part can be removed.
 prepare_backup_dir() {
   local slots=("${BACKUP_DIR}/last" "${BACKUP_DIR}/daily" "${BACKUP_DIR}/weekly" "${BACKUP_DIR}/monthly")
   if [ -n "${BACKUP_GID}" ]; then
     umask 027
+  else
+    umask 077
   fi
   mkdir -p "${slots[@]}"
   if [ -n "${BACKUP_GID}" ]; then

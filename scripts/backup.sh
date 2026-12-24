@@ -64,6 +64,12 @@ abort_run() {
   exit 1
 }
 
+# A key promises encrypted backups: never write (or send) a dump in clear text instead.
+if [ "${DUMP_FORMAT}" = "directory" ] && dump_encrypted; then
+  echo "❌ Directory-format dumps (-Fd) cannot be encrypted, and BACKUP_ENCRYPTION_KEY is set. Use -Fc, or clear the key. Aborting backup." >&2
+  abort_run
+fi
+
 # Pre-backup hook
 if [ -d "${HOOKS_DIR}" ]; then
   run-parts -a "pre-backup" --exit-on-error "${HOOKS_DIR}"

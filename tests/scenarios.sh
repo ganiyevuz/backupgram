@@ -178,7 +178,7 @@ scenario_retention_keeps_failing_database() {
 scenario_formats_still_work() {
   local opts suffix
   local tar_warning="⚠️ POSTGRES_EXTRA_OPTS makes tar dumps (-Ft) but BACKUP_SUFFIX is"
-  for opts in "-Z0" "-Z1" "-Z0 -Fd" "-Fc" "-Ft"; do
+  for opts in "-Z0" "-Z1" "-Fc" "-Ft"; do
     fresh_backup_dir
     # restore tells a tar dump by its .tar name.
     suffix=".sql.gz"
@@ -186,10 +186,19 @@ scenario_formats_still_work() {
       suffix=".tar"
     fi
     POSTGRES_EXTRA_OPTS="${opts}" BACKUP_SUFFIX="${suffix}" BACKUP_ENCRYPTION_KEY="k" run_backup
-    expect_rc 0 "format '${opts}' (encrypted when not a directory)"
+    expect_rc 0 "format '${opts}' (encrypted)"
     expect_count "${BACKUP_DIR}/daily" 'database-[0-9]*' 1
     expect_no_out "${tar_warning}"
   done
+  # A directory dump cannot be encrypted: refused with a key, never written in clear text.
+  fresh_backup_dir
+  POSTGRES_EXTRA_OPTS="-Z0 -Fd" BACKUP_ENCRYPTION_KEY="k" run_backup
+  expect_rc 1 "a directory dump with a key"
+  expect_out "❌ Directory-format dumps (-Fd) cannot be encrypted, and BACKUP_ENCRYPTION_KEY is set."
+  expect_count "${BACKUP_DIR}/last" '*' 0
+  POSTGRES_EXTRA_OPTS="-Z0 -Fd" BACKUP_ENCRYPTION_KEY="" run_backup
+  expect_rc 0 "a directory dump without a key"
+  expect_count "${BACKUP_DIR}/daily" 'database-[0-9]*' 1
   # A tar dump under another suffix: restore would read it as custom format. The run warns
   # once, and its exit code does not change.
   fresh_backup_dir
@@ -1129,6 +1138,107 @@ scenario_s3_list() {
   set -e
   expect_rc 1 "list --s3 without a bucket"
   expect_out "list --s3 needs S3_BUCKET"
+}
+
+# Dumps are for their owner only, whatever the caller's umask, unless BACKUP_GID opens them
+# to a group; the metrics file stays readable for a scraper.
+scenario_dump_permissions() {
+  local file
+  umask 022
+  fresh_backup_dir
+  METRICS_ENABLE="TRUE" run_backup
+  expect_rc 0 "a backup without BACKUP_GID"
+  file="$(only_file "${BACKUP_DIR}/last" 'database-[0-9]*.sql.gz')"
+  [ "$(stat -c %a "${file}")" = "600" ] || fail "the dump's mode is $(stat -c %a "${file}"), expected 600"
+  [ "$(stat -c %a "${BACKUP_DIR}/last")" = "700" ] || fail "last/ has mode $(stat -c %a "${BACKUP_DIR}/last"), expected 700"
+  [ "$(stat -c %a "${BACKUP_DIR}/.metrics.prom")" = "644" ] || fail "the metrics file is not readable by others"
+}
+
+# With a key set, a restore from Telegram or the bucket takes only a dump that gpg really
+# decrypted; the database is never created for any other. Clearing the key allows an old one.
+scenario_restore_requires_encryption() {
+  fresh_backup_dir
+  s3_env
+  local shims plain key
+  shims="$(mktemp -d)"
+  write_telegram_shims "${shims}"
+  export PATH="${shims}:${PATH}" POSTGRES_EXTRA_OPTS="-Z1" BACKUP_SUFFIX=".sql.gz"
+  psql_su -d database -c "DROP TABLE IF EXISTS plain_probe" -c "CREATE TABLE plain_probe AS SELECT 7 AS i"
+  psql_su -d postgres -c "DROP DATABASE IF EXISTS plain_restored WITH (FORCE)"
+  BACKUP_ENCRYPTION_KEY="" S3_ALLOW_UNENCRYPTED="TRUE" run_backup
+  expect_rc 0 "an unencrypted backup with an off-site copy"
+  plain="$(only_file "${BACKUP_DIR}/last" 'database-[0-9]*.sql.gz')"
+  key="$(s3_keys)"
+  # Message 1: the dump in clear text. Message 2: a .gpg that gpg reads but never decrypts.
+  mkdir -p "${shims}/store/111/1" "${shims}/store/111/2"
+  cp "${plain}" "${shims}/store/111/1/"
+  gpg --batch --quiet --store -o "${shims}/store/111/2/$(basename "${plain}").gpg" "${plain}"
+
+  export TELEGRAM_BOT_TOKEN="1:stub" TELEGRAM_CHAT_ID="111" TELEGRAM_API_ID="1" TELEGRAM_API_HASH="stub"
+  remote_restore() {
+    set +e
+    RUN_OUT="$(bash "${RESTORE_SH}" "$@" plain_restored < /dev/null 2>&1)"
+    RUN_RC=$?
+    set -e
+    printf '%s\n' "${RUN_OUT}" | sed 's/^/    │ /'
+  }
+  expect_refused() {
+    expect_rc 1 "$1"
+    expect_out "$2"
+    [ "$(psql_su -d postgres -tAc "SELECT count(*) FROM pg_database WHERE datname = 'plain_restored'")" = "0" ] \
+      || fail "$1: the target database was left behind"
+  }
+  export BACKUP_ENCRYPTION_KEY="k"
+  remote_restore --from-telegram 1
+  expect_refused "a clear-text dump from Telegram" "(Telegram) is not encrypted, but BACKUP_ENCRYPTION_KEY is set"
+  remote_restore --from-telegram 2
+  expect_refused "a .gpg that is not encrypted" "❌ The backup is named .gpg but is not encrypted"
+  remote_restore --from-s3 database
+  expect_refused "the newest off-site dump, in clear text" "is not encrypted, but BACKUP_ENCRYPTION_KEY is set"
+  remote_restore --from-s3 "${key}"
+  expect_refused "a clear-text off-site dump by its key" "is not encrypted, but BACKUP_ENCRYPTION_KEY is set"
+
+  BACKUP_ENCRYPTION_KEY="" remote_restore --from-telegram 1
+  expect_rc 0 "a clear-text dump with the key cleared"
+  [ "$(psql_su -d plain_restored -tAc 'SELECT i FROM plain_probe')" = "7" ] || fail "the restored row differs"
+  psql_su -d postgres -c "DROP DATABASE plain_restored WITH (FORCE)"
+  psql_su -d database -c "DROP TABLE plain_probe"
+}
+
+# A downloaded name with spaces and a wildcard is only a name: restore works, removes its own
+# temporary files and nothing else.
+scenario_restore_cleanup() {
+  fresh_backup_dir
+  local shims cwd dir name="x keep* y.tar.gz"
+  shims="$(mktemp -d)"
+  cwd="$(mktemp -d)"
+  write_telegram_shims "${shims}"
+  psql_su -d database -c "DROP TABLE IF EXISTS cleanup_probe" -c "CREATE TABLE cleanup_probe AS SELECT 7 AS i"
+  psql_su -d postgres -c "DROP DATABASE IF EXISTS cleanup_restored WITH (FORCE)"
+  POSTGRES_EXTRA_OPTS="-Z0 -Fd" run_backup
+  expect_rc 0 "a directory dump"
+  dir="$(only_file "${BACKUP_DIR}/last" 'database-[0-9]*')"
+  mkdir -p "${shims}/store/111/1" "${shims}/tmp"
+  tar -czf "${shims}/dump.tar.gz" -C "$(dirname "${dir}")" "$(basename "${dir}")"
+  printf 'k' > "${shims}/key"
+  gpg --batch --quiet --no-symkey-cache --symmetric --passphrase-file "${shims}/key" \
+    -o "${shims}/store/111/1/${name}.gpg" "${shims}/dump.tar.gz"
+  touch "${cwd}/keep1" "${cwd}/keep2"
+
+  export TELEGRAM_BOT_TOKEN="1:stub" TELEGRAM_CHAT_ID="111" TELEGRAM_API_ID="1" TELEGRAM_API_HASH="stub"
+  set +e
+  RUN_OUT="$(cd "${cwd}" && PATH="${shims}:${PATH}" TMPDIR="${shims}/tmp" BACKUP_ENCRYPTION_KEY="k" \
+    bash "${RESTORE_SH}" --from-telegram 1 cleanup_restored < /dev/null 2>&1)"
+  RUN_RC=$?
+  set -e
+  printf '%s\n' "${RUN_OUT}" | sed 's/^/    │ /'
+  expect_rc 0 "restore of an oddly named archive"
+  [ "$(psql_su -d cleanup_restored -tAc 'SELECT i FROM cleanup_probe')" = "7" ] || fail "the restored row differs"
+  expect_count "${cwd}" 'keep*' 2
+  expect_count "${shims}/tmp" '*' 0
+  [ ! -e "/tmp/${name}" ] || fail "a decrypted copy was left in /tmp"
+  psql_su -d postgres -c "DROP DATABASE cleanup_restored WITH (FORCE)"
+  psql_su -d database -c "DROP TABLE cleanup_probe"
 }
 
 # A database name is only ever a name: libpq would read `dbname=database` as a connection

@@ -70,7 +70,7 @@ precedence over the plain variable.
 | `BACKUP_KEEP_MINS` | `1440` | Minutes to retain backups in the `last` folder (`period` layout only) |
 | `BACKUP_LAYOUT` | `period` | `period` or `snapshot`: how the `daily`/`weekly`/`monthly` folders are named and filled. See [Layouts](#layouts). |
 | `BACKUP_MIN_BYTES` | `0` | Reject a dump smaller than this many bytes: the run logs it, counts the database as failed, and keeps the previous dump. An empty dump is always rejected. |
-| `BACKUP_GID` | `""` | Group ID for the backup folders and files. When set: `BACKUP_DIR`, `last`, `daily`, `weekly` and `monthly` get this group and mode `2750` (setgid), and files are created `0640`. |
+| `BACKUP_GID` | `""` | Group ID for the backup folders and files. When set: `BACKUP_DIR`, `last`, `daily`, `weekly` and `monthly` get this group and mode `2750` (setgid), and files are created `0640`. Without it, dumps and new folders are readable by their owner only (`0600`, `0700`): set it when another user on the host must read them. |
 
 See [Retention Math](#retention-math) for how weeks/months convert to the day
 counts used by `find -mtime`.
@@ -157,8 +157,12 @@ removed when the run ends), never on a command line, so it does not show up in
 before it replaces the previous dump. `restore` uses the same passphrase file and
 streams the decryption into the restore.
 
-> Directory-format dumps (`-Fd`) are **never encrypted**, even when a key is set:
-> they stay a plain directory with no `.gpg` suffix.
+> Directory-format dumps (`-Fd`) cannot be encrypted. With a key set, such a run stops
+> before it dumps anything and exits `1`: use `-Fc`, or clear the key.
+
+With a key set, `restore --from-telegram` and `restore --from-s3` refuse a dump that is
+not encrypted: anyone who can post in the chat or write to the bucket could have put it
+there. See [CLI.md](CLI.md#restore-an-unencrypted-remote-dump).
 
 ---
 

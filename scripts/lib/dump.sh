@@ -83,9 +83,10 @@ prepare_keyfile() {
   printf '%s' "${BACKUP_ENCRYPTION_KEY}" > "${KEYFILE}"
 }
 
-# True when this run's artifacts are GPG-encrypted (directory dumps never are).
+# True when this run's artifacts are GPG-encrypted. backup.sh refuses a directory dump
+# with a key: it is many files, which cannot stream through gpg.
 dump_encrypted() {
-  [ -n "${KEYFILE}" ] && [ "${DUMP_FORMAT}" != "directory" ]
+  [ -n "${KEYFILE}" ]
 }
 
 final_suffix() {

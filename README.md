@@ -113,7 +113,7 @@ Full details and the self-hosted Bot API server route: **[docs/LARGE_FILES.md](d
 - **Rotating retention** — `last` / `daily` / `weekly` / `monthly` slots via space-saving hard links.
 - **Multiple databases** and **cluster-wide** dumps (`pg_dumpall`).
 - **Auto-discover databases** — back up every non-template database on the server (`POSTGRES_DB_AUTODISCOVER`), narrowed by include globs (`POSTGRES_DB_INCLUDE`, e.g. `control,tenant_*`) and an exclude list (`POSTGRES_DB_EXCLUDE`); databases the login may not `CONNECT` to are skipped and logged.
-- **Multiple formats** — gzip SQL, custom, directory (`-Fd`), each optionally **GPG AES-256 encrypted** (directory dumps excepted).
+- **Multiple formats** — gzip SQL, custom, directory (`-Fd`), each optionally **GPG AES-256 encrypted** (directory dumps excepted: they are refused when a key is set).
 - **Safer pipeline** — encryption streams (`pg_dump` piped into GPG, no clear dump on disk, key never on a command line); every dump is written to a `.part` file, fully verified, and only then renamed into place, so a failed or truncated dump never replaces a good one. `backup` exits `1` when a database failed and `75` when another run holds the lock.
 - **Row-level-security guard** — `BACKUP_RLS_GUARD=TRUE` refuses a dump that row-level security would silently cut short.
 - **Snapshot layout** — `BACKUP_LAYOUT=snapshot` keeps timestamped names in every folder (weekly on Sundays, monthly on the 1st) and `last/` holds exactly the newest dump of each existing database.

@@ -19,15 +19,17 @@ source "${SCRIPT_DIR}/lib/s3.sh"
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 
-# Temp files and the passphrase file, removed on exit.
-TEMP_FILES=""
+# Downloaded and decrypted copies are for this user only.
+umask 077
+
+# Temp folders and the passphrase file, removed on exit.
+TEMP_DIRS=()
 KEYFILE=""
 TG_TMPDIR=""
 cleanup() {
-  local tmp
-  for tmp in ${TEMP_FILES}; do
-    rm -rf "${tmp}"
-  done
+  if [ "${#TEMP_DIRS[@]}" -gt 0 ]; then
+    rm -rf -- "${TEMP_DIRS[@]}"
+  fi
   if [ -n "${KEYFILE}" ]; then
     rm -f "${KEYFILE}"
   fi
@@ -37,6 +39,19 @@ cleanup() {
   return 0
 }
 trap cleanup EXIT
+
+# With a key set every backup is encrypted, so a clear-text dump from the chat or the bucket
+# is not one of ours: anyone who can write there could have put it, and a restore runs the
+# SQL inside. Exits 1 when NAME, found at SOURCE, is not a .gpg.
+require_encrypted() {
+  local name="$1" source="$2"
+  if [ -z "${BACKUP_ENCRYPTION_KEY}" ] || [[ "${name}" == *.gpg ]]; then
+    return 0
+  fi
+  echo "❌ ${name} (${source}) is not encrypted, but BACKUP_ENCRYPTION_KEY is set: refused, it may not be your backup." >&2
+  echo "   To restore a dump from before encryption was on, clear the key for that one command: docker exec -it -e BACKUP_ENCRYPTION_KEY= <container> restore …" >&2
+  exit 1
+}
 
 # --- Restore from the off-site bucket ---
 # Usage: restore --from-s3 <database|key> [target_db]
@@ -69,6 +84,7 @@ if [ "$1" = "--from-s3" ]; then
     echo "❌ $2: not found in $(s3_location)." >&2
     exit 1
   fi
+  require_encrypted "$(basename "${S3_KEY}")" "$(s3_location)"
   echo "☁️ Restoring from s3://${S3_BUCKET}/${S3_KEY}"
   set -- "s3://${S3_BUCKET}/${S3_KEY}" "$3"
 fi
@@ -158,6 +174,8 @@ if [ "$1" = "--from-telegram" ]; then
     done
     echo "🧩 Joined ${TG_PART_COUNT} parts into ${TG_PART_BASE}"
   fi
+
+  require_encrypted "$(basename "${DOWNLOADED}")" "Telegram"
 
   # Hand off to the normal restore flow by setting the positional args and
   # letting the existing logic below run against the downloaded file.
@@ -300,6 +318,27 @@ unreadable_backup() {
   abandon_restore
 }
 
+# Passes gpg's output on, but none of it when gpg did not decrypt anything: gpg also reads
+# a .gpg file that was never encrypted, and exits 0. It writes its status (file $1) before
+# the output that the status announces, so the first byte is the moment to look.
+require_decrypted() {
+  local status="$1" first="$1.first"
+  dd bs=1 count=1 of="${first}" 2>/dev/null || return 1
+  [ -s "${first}" ] || return 0    # no output: gpg's own exit code tells why
+  if ! awk '$2 == "PLAINTEXT" { exit } $2 == "BEGIN_DECRYPTION" { ok = 1; exit } END { exit !ok }' "${status}"; then
+    echo "❌ The backup is named .gpg but is not encrypted: refused, it may not be your backup." >&2
+    return 1
+  fi
+  cat "${first}" -
+}
+
+# Decrypts FILE, or stdin without one, to stdout.
+decrypt_backup() {
+  local status="${GPG_DIR}/status"
+  gpg --batch --quiet --no-symkey-cache --decrypt --status-file "${status}" --passphrase-file "${KEYFILE}" "$@" \
+    | require_decrypted "${status}"
+}
+
 # Step 1: GPG-encrypted backups are decrypted with a passphrase file, never a
 # command-line key. Custom-format and SQL dumps stream straight into the restore
 # (no clear copy on disk); only a tar-archived directory dump needs a temp file.
@@ -311,13 +350,14 @@ if [[ "${RESTORE_FILE}" == *.gpg ]]; then
   fi
   KEYFILE="$(mktemp)"
   printf '%s' "${BACKUP_ENCRYPTION_KEY}" > "${KEYFILE}"
+  # Registered before gpg runs, so a failed or partial decrypt leaves no clear text behind.
+  GPG_DIR="$(mktemp -d)"
+  TEMP_DIRS+=("${GPG_DIR}")
   if [[ "${RESTORE_FILE%.gpg}" == *.tar.gz ]]; then
     echo "🔓 Decrypting backup..."
-    DECRYPTED_FILE="/tmp/$(basename "${RESTORE_FILE%.gpg}")"
-    # Registered before gpg runs, so a failed or partial decrypt leaves no clear text behind.
-    TEMP_FILES="${TEMP_FILES} ${DECRYPTED_FILE}"
-    if ! gpg --batch --yes --quiet --no-symkey-cache --decrypt --passphrase-file "${KEYFILE}" \
-      -o "${DECRYPTED_FILE}" "${RESTORE_FILE}"; then
+    # A fixed name: the backup's own name can come from a chat, and never makes a path here.
+    DECRYPTED_FILE="${GPG_DIR}/backup.tar.gz"
+    if ! decrypt_backup "${RESTORE_FILE}" > "${DECRYPTED_FILE}"; then
       unreadable_backup
     fi
     RESTORE_FILE="${DECRYPTED_FILE}"
@@ -335,12 +375,12 @@ fi
 backup_stream() {
   if [ -n "${S3_KEY}" ]; then
     if [[ "${S3_KEY}" == *.gpg ]]; then
-      s3-sync get "${S3_KEY}" | gpg --batch --quiet --no-symkey-cache --decrypt --passphrase-file "${KEYFILE}"
+      s3-sync get "${S3_KEY}" | decrypt_backup
     else
       s3-sync get "${S3_KEY}"
     fi
   elif [ "${STREAM_DECRYPT}" = "TRUE" ]; then
-    gpg --batch --quiet --no-symkey-cache --decrypt --passphrase-file "${KEYFILE}" "${RESTORE_FILE}"
+    decrypt_backup "${RESTORE_FILE}"
   else
     cat "${RESTORE_FILE}"
   fi
@@ -354,8 +394,8 @@ backup_stream() {
 #   (gzip's checksum); damage in an unencrypted custom-format, tar or plain .sql stream
 #   shows as pg_restore / psql errors, or as the stop below.
 # - Else, one killed by SIGPIPE (141) means the restore stopped before it read the whole
-#   backup: exit 1 too, with the same cleanup. gpg ignores SIGPIPE and exits 2 instead, so
-#   an encrypted stream whose restore stopped first reads as "Could not read the backup".
+#   backup: exit 1 too, with the same cleanup. The last stage
+#   of decrypt_backup dies of it too, so an encrypted stream is told the same way.
 #   pg_restore never reads a tar archive's tail (restore.sql and the end blocks), so the
 #   tar branch below reads the rest of the stream after pg_restore: a complete restore is
 #   never taken for a stop, and gpg still reaches its integrity check.
@@ -384,11 +424,10 @@ RESTORE_NAME="${RESTORE_FILE%.gpg}"
 # Step 2: Handle directory format (possibly tar.gz archived)
 if [[ "${RESTORE_FILE}" == *.tar.gz ]] && [ -f "${RESTORE_FILE}" ]; then
   echo "📦 Extracting tar.gz archive..."
-  EXTRACT_DIR="/tmp/restore_$(date +%s)"
-  mkdir -p "${EXTRACT_DIR}"
+  EXTRACT_DIR="$(mktemp -d)"
+  TEMP_DIRS+=("${EXTRACT_DIR}")
   tar -xzf "${RESTORE_FILE}" -C "${EXTRACT_DIR}"
   RESTORE_FILE="${EXTRACT_DIR}/$(ls "${EXTRACT_DIR}" | head -1)"
-  TEMP_FILES="${TEMP_FILES} ${EXTRACT_DIR}"
 fi
 
 # Ensure the target database exists for per-database restores — plain pg_dump

@@ -279,6 +279,15 @@ jobs:
       - name: "Scenario: the RLS guard ignores the database's search_path"
         run: bash tests/scenarios.sh rls_guard_search_path
 
+      - name: "Scenario: dumps are readable by their owner only"
+        run: bash tests/scenarios.sh dump_permissions
+
+      - name: "Scenario: remote restores must be encrypted when a key is set"
+        run: bash tests/scenarios.sh restore_requires_encryption
+
+      - name: "Scenario: restore cleanup removes only its own files"
+        run: bash tests/scenarios.sh restore_cleanup
+
       - name: Test pg_dump backup
         run: |
           rm -rf "$BACKUP_DIR" && mkdir -p "$BACKUP_DIR"

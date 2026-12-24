@@ -33,6 +33,17 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
   others still run) instead of being written outside its folder.
 - `BACKUP_RLS_GUARD` runs its checks with `search_path = pg_catalog`, so functions defined
   in the backed-up database can never stand in for the built-in ones.
+- **Behaviour change:** dumps are readable by their owner only (`0600`, new folders
+  `0700`) unless `BACKUP_GID` is set; they were world-readable. Set `BACKUP_GID` if another
+  user on the host reads them. Files already on disk keep their mode.
+- **Behaviour change:** a run with `BACKUP_ENCRYPTION_KEY` and directory format (`-Fd`)
+  exits `1` instead of writing, and sending, the dump in clear text.
+- **Behaviour change:** with `BACKUP_ENCRYPTION_KEY` set, `restore --from-telegram` and
+  `restore --from-s3` refuse a dump that is not encrypted, and any restore refuses a
+  `.gpg` file that gpg reads without decrypting it. Clear the key for the one command to
+  restore an older, unencrypted dump.
+- `restore` keeps its temporary files in private folders with fixed names. A downloaded
+  file name with spaces or wildcards could make its cleanup delete unrelated files.
 
 ### Fixed
 - The MTProto size limit is 2000 MiB (4000 parts of 512 KiB), not 2 GiB: a backup
