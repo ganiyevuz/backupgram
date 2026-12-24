@@ -8,6 +8,8 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
 
 ## [Unreleased]
 
+## [2026.12.0] - 2026-12-24
+
 ### Added
 - Backups over one MTProto upload (2000 MB) are sent to Telegram in parts of
   `TELEGRAM_SPLIT_SIZE_MB` (default `1900`; `0` keeps such a backup local, as before)
