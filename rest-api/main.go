@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"backupgram/config"
 	"backupgram/handlers"
@@ -74,6 +75,18 @@ func startup() (modes, error) {
 	return m, nil
 }
 
+// newHTTPServer bounds how long a client may take to send a request, and an idle
+// connection. There is no write timeout: a backup download may take hours.
+func newHTTPServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+}
+
 func main() {
 	m, err := startup()
 	if err != nil {
@@ -107,7 +120,7 @@ func main() {
 		RestartSchedule: func(newSchedule string) error { return sup.Restart(gocronArgs(newSchedule, false)) },
 	}
 
-	srv := &http.Server{Addr: ":" + getenvOr("REST_API_PORT", "8081"), Handler: server.Router(server.Options{Token: m.token, REST: m.rest, Metrics: m.metrics}, h)}
+	srv := newHTTPServer(":"+getenvOr("REST_API_PORT", "8081"), server.Router(server.Options{Token: m.token, REST: m.rest, Metrics: m.metrics}, h))
 
 	go func() {
 		log.Printf("backupgram-api listening on %s (rest=%t, metrics=%t)", srv.Addr, m.rest, m.metrics)

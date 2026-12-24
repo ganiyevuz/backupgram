@@ -283,9 +283,10 @@ fi
 
 RESTORE_FILE="${BACKUP_FILE}"
 
-# A pg_dumpall dump, told by the file name alone (never the folder, bucket or prefix).
+# A pg_dumpall dump, told by the file name alone (never the folder, bucket or prefix):
+# cluster-<date or latest><suffix>. A database may have "cluster" in its own name.
 IS_CLUSTER="FALSE"
-if [[ "$(basename "${BACKUP_FILE}")" == *cluster* ]]; then
+if [[ "$(basename "${BACKUP_FILE}")" =~ ^cluster-([0-9]{8}-[0-9]{6}|[0-9]{8}|[0-9]{6}|latest)([^0-9-].*)?$ ]]; then
   IS_CLUSTER="TRUE"
 fi
 

@@ -18,9 +18,6 @@ newest_per_database() {
   for f in "${BACKUP_DIR}/last/"*; do
     [ -e "${f}" ] || continue
     n="$(basename "${f}")"
-    case "${n}" in
-      *-latest*) continue ;;
-    esac
     [[ "${n}" =~ ^(.+)-[0-9]{8}-[0-9]{6}\. ]] || continue
     printf '%s %s %s\n' "${BASH_REMATCH[1]}" "$(stat -c %Y "${f}")" "$(get_size_bytes "${f}")"
   done | sort -k1,1 -k2,2nr | awk '!seen[$1]++'
@@ -74,7 +71,7 @@ render_metrics() {
 
   prom_header backupgram_backup_files "Backups kept per folder (-latest links and dot files excluded)."
   for slot in last daily weekly monthly; do
-    count="$(find "${BACKUP_DIR}/${slot}" -maxdepth 1 -mindepth 1 ! -name '.*' ! -name '*-latest*' 2>/dev/null | wc -l | tr -d ' ')"
+    count="$(find "${BACKUP_DIR}/${slot}" -maxdepth 1 -mindepth 1 ! -name '.*' 2>/dev/null | awk '!/-latest[^-]*$/ { n++ } END { print n + 0 }')"
     echo "backupgram_backup_files{${l},slot=\"${slot}\"} ${count}"
   done
   prom_header backupgram_disk_available_bytes "Free space on the filesystem holding BACKUP_DIR."

@@ -59,8 +59,18 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
   `pg_dump` options are accepted, and no connection or file options. Values in the
   container's environment are not restricted. Saved overrides that would be refused now
   stay in force, with a warning at startup. See [docs/REST_API.md](docs/REST_API.md).
+- The webhook hook logs the setting's name (`WEBHOOK_URL`, …) instead of the URL, which
+  often holds a secret and also reached the REST API's job output.
+- The REST API / metrics server gives a client 10 s to send the request headers, 30 s for
+  the whole request, and closes an idle connection after 2 minutes. Downloads have no limit.
 
 ### Fixed
+- `restore` took every file with `cluster` in its name for a `pg_dumpall` dump and restored
+  it into `postgres`; only `cluster-<date|latest>…` names are now.
+- Dumps of a database with `-latest` in its name were never removed by retention, and were
+  missing from the metrics and from `list --cleanup-preview`.
+- Directory dumps (`-Fd`) lost some options: a leading `-n`, the word after a separate
+  `-Z`, quotes, and any `-Z<digits>` inside a name.
 - The MTProto size limit is 2000 MiB (4000 parts of 512 KiB), not 2 GiB: a backup
   between the two was sent and refused by Telegram; it now goes in parts.
 - Large backups sent through `tg-upload` (MTProto, files over 50 MB) could be reported

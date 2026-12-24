@@ -18,8 +18,8 @@ var (
 	lockTimeout  = regexp.MustCompile(`^[0-9]+(us|ms|s|min|h|d)?$`)
 	sectionRe    = regexp.MustCompile(`^(pre-data|data|post-data)$`)
 	identifierRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
-	// An object name pattern. No quotes or backslashes: backup.sh passes the options of a
-	// directory dump through xargs, which would interpret them.
+	// An object name pattern. No quotes or backslashes: the scripts split at blanks and
+	// never interpret them, so a quoted name would not mean what it looks like.
 	patternRe = regexp.MustCompile(`^[^-'"\\` + "`" + `][^'"\\` + "`" + `]*$`)
 )
 

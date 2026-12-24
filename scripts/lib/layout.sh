@@ -128,13 +128,14 @@ glob_escape() {
 }
 
 # Deletes entries of one folder older than AGE (find TEST: -mtime days or -mmin
-# minutes) whose names end in SUFFIX. -latest links and dot files are never touched.
+# minutes) whose names end in SUFFIX. <db>-latest<SUFFIX> links and dot files are never touched
+# (a database may itself be named like x-latest: its stamped dumps are pruned).
 # The remaining arguments are extra find tests (the failed databases' exclusions).
 prune_slot() {
   local slot="$1" test="$2" age="$3" suffix="$4"
   shift 4
   [ -n "${age}" ] || return 0
-  find "${BACKUP_DIR}/${slot}" -maxdepth 1 -mindepth 1 ! -name '.*' ! -name '*-latest*' "$@" \
+  find "${BACKUP_DIR}/${slot}" -maxdepth 1 -mindepth 1 ! -name '.*' ! -name "*-latest${suffix}" "$@" \
     -name "*${suffix}" "${test}" "+${age}" -exec rm -rf '{}' +
 }
 

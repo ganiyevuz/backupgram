@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"backupgram/httpx"
 )
@@ -160,7 +161,7 @@ func ValidatePatch(patch map[string]string) error {
 		if !ok {
 			return &httpx.Error{Status: 403, Msg: "config key not allowed: " + k}
 		}
-		if strings.ContainsAny(v, "\n\r\x00") {
+		if strings.ContainsFunc(v, func(r rune) bool { return r != '\t' && unicode.IsControl(r) }) {
 			return &httpx.Error{Status: 400, Msg: "value contains control characters: " + k}
 		}
 		if err := spec.validate(v); err != nil {

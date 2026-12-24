@@ -5,11 +5,13 @@ is_valid_url() {
   echo "$1" | grep -E -q '^https?://[a-zA-Z0-9.-]+(:[0-9]+)?(/.*)?$'
 }
 
-# Function to send a webhook call
+# Function to send a webhook call. The messages name the setting (NAME), never the URL: it
+# often holds a secret, and this output reaches the container log and the REST API's jobs.
 send_webhook() {
-  url="$1"
-  status="$2"
-  extra_args="$3"
+  name="$1"
+  url="$2"
+  status="$3"
+  extra_args="$4"
 
   # Skip if URL is empty
   [ -z "$url" ] && return 0
@@ -18,7 +20,7 @@ send_webhook() {
     HOSTNAME=$(hostname 2>/dev/null || echo "unknown")
     TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
-    echo "Executing webhook call to ${url} with status ${status}"
+    echo "Executing webhook call (${name}) with status ${status}"
     # shellcheck disable=SC2086
     curl --fail --silent --request POST \
       --url "$url" \
@@ -26,9 +28,9 @@ send_webhook() {
       --data "{\"status\": \"${status}\", \"hostname\": \"${HOSTNAME}\", \"timestamp\": \"${TIMESTAMP}\", \"database\": \"${POSTGRES_DB}\", \"project\": \"${PROJECT_NAME}\"}" \
       --max-time 10 \
       --retry 5 \
-      $extra_args > /dev/null || echo "⚠️ Webhook call to ${url} failed." >&2
+      $extra_args > /dev/null || echo "⚠️ Webhook call (${name}) failed." >&2
   else
-    echo "⚠️ Invalid webhook URL: ${url}" >&2
+    echo "⚠️ ${name} is not a valid http(s) URL; webhook not called" >&2
   fi
 }
 
@@ -37,16 +39,16 @@ ACTION="$1"
 
 case "$ACTION" in
   "error")
-    send_webhook "$WEBHOOK_URL" "error" "$WEBHOOK_EXTRA_ARGS"
-    send_webhook "$WEBHOOK_ERROR_URL" "error" "$WEBHOOK_EXTRA_ARGS"
+    send_webhook "WEBHOOK_URL" "$WEBHOOK_URL" "error" "$WEBHOOK_EXTRA_ARGS"
+    send_webhook "WEBHOOK_ERROR_URL" "$WEBHOOK_ERROR_URL" "error" "$WEBHOOK_EXTRA_ARGS"
   ;;
 
   "pre-backup")
-    send_webhook "$WEBHOOK_PRE_BACKUP_URL" "pre-backup" "$WEBHOOK_EXTRA_ARGS"
+    send_webhook "WEBHOOK_PRE_BACKUP_URL" "$WEBHOOK_PRE_BACKUP_URL" "pre-backup" "$WEBHOOK_EXTRA_ARGS"
   ;;
 
   "post-backup")
-    send_webhook "$WEBHOOK_URL" "post-backup" "$WEBHOOK_EXTRA_ARGS"
-    send_webhook "$WEBHOOK_POST_BACKUP_URL" "post-backup" "$WEBHOOK_EXTRA_ARGS"
+    send_webhook "WEBHOOK_URL" "$WEBHOOK_URL" "post-backup" "$WEBHOOK_EXTRA_ARGS"
+    send_webhook "WEBHOOK_POST_BACKUP_URL" "$WEBHOOK_POST_BACKUP_URL" "post-backup" "$WEBHOOK_EXTRA_ARGS"
   ;;
 esac

@@ -42,6 +42,8 @@ func TestValidatePatchRefusesUnsafeValues(t *testing.T) {
 			"-thx", "-tfx", "-tUx", "-tpublic",
 			// quotes, and a blank that only Go would split at
 			`-n "a`, `-n a\`, "-n `x`", "-O\u00a0--file=x", "-Fc\tx",
+			// control characters: other tools split at them
+			"-Fd -n a\v--file=x", "-Fd -n a\f--file=x", "-n a\x01b",
 		},
 		"TELEGRAM_CHAT_ID":   {"<x", "@/x", "@", "1;2", "1,<x", "a"},
 		"TELEGRAM_THREAD_ID": {"<x", "-1", "1 2"},

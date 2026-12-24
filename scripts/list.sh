@@ -116,7 +116,7 @@ if [ "${CLEANUP_PREVIEW}" = true ]; then
     SLOT_DIR="${BACKUP_DIR}/${SLOT}"
     [ ! -d "${SLOT_DIR}" ] && continue
 
-    FILES=$(find "${SLOT_DIR}" -maxdepth 1 -mindepth 1 ! -name '.*' ! -name '*-latest*' -name "*${SUFFIX}" -"${TIME_FLAG}" "+${TIME_VAL}" 2>/dev/null)
+    FILES=$(find "${SLOT_DIR}" -maxdepth 1 -mindepth 1 ! -name '.*' ! -name "*-latest${SUFFIX}" -name "*${SUFFIX}" -"${TIME_FLAG}" "+${TIME_VAL}" 2>/dev/null)
     [ -z "${FILES}" ] && continue
 
     echo "Would delete from ${SLOT}/:"
@@ -172,7 +172,8 @@ for SLOT in last daily weekly monthly; do
     MOD_DATE=$(date -r "${FILEPATH}" '+%Y-%m-%d %H:%M' 2>/dev/null || stat -c '%y' "${FILEPATH}" 2>/dev/null | cut -d. -f1 || echo "unknown")
 
     INDICATORS=""
-    if [[ "${FILENAME}" == *"-latest"* ]]; then
+    # <db>-latest<suffix>, not a dump of a database that is itself named x-latest
+    if [[ "${FILENAME}" =~ -latest[^-]*$ ]]; then
       INDICATORS=" [latest]"
     fi
     if [[ "${FILENAME}" == *.gpg ]]; then

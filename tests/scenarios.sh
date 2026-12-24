@@ -176,7 +176,7 @@ scenario_retention_keeps_failing_database() {
 }
 
 scenario_formats_still_work() {
-  local opts suffix
+  local opts suffix list
   local tar_warning="⚠️ POSTGRES_EXTRA_OPTS makes tar dumps (-Ft) but BACKUP_SUFFIX is"
   for opts in "-Z0" "-Z1" "-Fc" "-Ft"; do
     fresh_backup_dir
@@ -199,6 +199,16 @@ scenario_formats_still_work() {
   POSTGRES_EXTRA_OPTS="-Z0 -Fd" BACKUP_ENCRYPTION_KEY="" run_backup
   expect_rc 0 "a directory dump without a key"
   expect_count "${BACKUP_DIR}/daily" 'database-[0-9]*' 1
+  # Its other options survive the removal of -Z: a leading -n, and a value of its own for -Z.
+  fresh_backup_dir
+  psql_su -d database -c "DROP SCHEMA IF EXISTS kept_schema CASCADE" -c "CREATE SCHEMA kept_schema" \
+    -c "CREATE TABLE kept_schema.a (i int)" -c "DROP TABLE IF EXISTS left_out" -c "CREATE TABLE left_out (i int)"
+  POSTGRES_EXTRA_OPTS="-n kept_schema -Z 5 -Fd" BACKUP_ENCRYPTION_KEY="" run_backup
+  expect_rc 0 "a directory dump of one schema"
+  list="$(pg_restore -l "$(only_file "${BACKUP_DIR}/last" 'database-[0-9]*')")"
+  grep ' TABLE kept_schema a ' <<< "${list}" >/dev/null || fail "kept_schema.a is missing from the dump"
+  if grep ' TABLE public left_out ' <<< "${list}" >/dev/null; then fail "-n was lost: the whole database was dumped"; fi
+  psql_su -d database -c "DROP SCHEMA kept_schema CASCADE" -c "DROP TABLE left_out"
   # A tar dump under another suffix: restore would read it as custom format. The run warns
   # once, and its exit code does not change.
   fresh_backup_dir
@@ -1239,6 +1249,68 @@ scenario_restore_cleanup() {
   [ ! -e "/tmp/${name}" ] || fail "a decrypted copy was left in /tmp"
   psql_su -d postgres -c "DROP DATABASE cleanup_restored WITH (FORCE)"
   psql_su -d database -c "DROP TABLE cleanup_probe"
+}
+
+# "cluster" and "-latest" inside a database's own name: its dump restores into the chosen
+# target, not as a pg_dumpall dump into postgres, and ages out and counts like any other.
+scenario_lookalike_names() {
+  fresh_backup_dir
+  local db
+  for db in my_cluster x-latest lookalike_restored; do
+    psql_su -d postgres -c "DROP DATABASE IF EXISTS \"${db}\" WITH (FORCE)"
+  done
+  psql_su -d postgres -c "CREATE DATABASE my_cluster" -c 'CREATE DATABASE "x-latest"' -c "DROP TABLE IF EXISTS lookalike_probe"
+  psql_su -d my_cluster -c "CREATE TABLE lookalike_probe AS SELECT 7 AS i"
+  export POSTGRES_EXTRA_OPTS="-Z1" BACKUP_SUFFIX=".sql.gz"
+
+  POSTGRES_DB="my_cluster" run_backup
+  expect_rc 0 "a backup of my_cluster"
+  set +e
+  RUN_OUT="$(bash "${RESTORE_SH}" "$(only_file "${BACKUP_DIR}/last" 'my_cluster-[0-9]*.sql.gz')" lookalike_restored < /dev/null 2>&1)"
+  RUN_RC=$?
+  set -e
+  printf '%s\n' "${RUN_OUT}" | sed 's/^/    │ /'
+  expect_rc 0 "restore of my_cluster"
+  expect_no_out "Cluster dump detected"
+  [ "$(psql_su -d lookalike_restored -tAc 'SELECT i FROM lookalike_probe')" = "7" ] || fail "the restore did not reach its target"
+  [ -z "$(psql_su -d postgres -tAc "SELECT to_regclass('lookalike_probe')")" ] || fail "my_cluster was restored into postgres"
+
+  # Two old dumps and an old -latest link: only the link stays.
+  fresh_backup_dir
+  mkdir -p "${BACKUP_DIR}/daily"
+  touch -d '60 days ago' "${BACKUP_DIR}/daily/x-latest-20200101.sql.gz" "${BACKUP_DIR}/daily/gone-20200101.sql.gz" \
+    "${BACKUP_DIR}/daily/gone-latest.sql.gz"
+  POSTGRES_DB="x-latest" METRICS_ENABLE="TRUE" run_backup
+  expect_rc 0 "a backup of x-latest"
+  expect_count "${BACKUP_DIR}/daily" '*-20200101.sql.gz' 0
+  expect_count "${BACKUP_DIR}/daily" 'gone-latest.sql.gz' 1
+  grep 'backup_last_size_bytes{.*database="x-latest"}' "${BACKUP_DIR}/.metrics.prom" >/dev/null || fail "x-latest is missing from the metrics"
+  grep 'backup_files{.*slot="daily"} 1$' "${BACKUP_DIR}/.metrics.prom" >/dev/null || fail "the daily count is not 1: $(grep backup_files "${BACKUP_DIR}/.metrics.prom")"
+  for db in my_cluster x-latest lookalike_restored; do
+    psql_su -d postgres -c "DROP DATABASE \"${db}\" WITH (FORCE)"
+  done
+}
+
+# The webhook's URL often holds a secret: no message prints it, whether the call works,
+# fails or is refused.
+scenario_webhook_hides_url() {
+  local shims url
+  shims="$(mktemp -d)"
+  # Stub curl: no call leaves the machine; it fails for a URL with "down" in it.
+  cat > "${shims}/curl" <<'SHIM'
+#!/bin/sh
+echo called >> "$(dirname "$0")/calls"
+case "$*" in *down*) exit 22 ;; esac
+SHIM
+  chmod +x "${shims}/curl"
+  for url in "https://hooks.invalid/S3CRET" "https://hooks.invalid/down/S3CRET" "ftp://S3CRET"; do
+    RUN_OUT="$(PATH="${shims}:${PATH}" WEBHOOK_URL="${url}" WEBHOOK_POST_BACKUP_URL="" sh "${REPO_DIR}/hooks/00-webhook" post-backup 2>&1)"
+    printf '%s\n' "${RUN_OUT}" | sed 's/^/    │ /'
+    expect_out "WEBHOOK_URL"
+    expect_no_out "S3CRET"
+  done
+  expect_out "not a valid http(s) URL"
+  [ "$(wc -l < "${shims}/calls" | tr -d ' ')" = "2" ] || fail "the webhook was not called for the two valid URLs only"
 }
 
 # A database name is only ever a name: libpq would read `dbname=database` as a connection

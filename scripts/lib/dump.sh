@@ -30,7 +30,7 @@ get_size_bytes() {
 # Reads POSTGRES_EXTRA_OPTS once. Sets DUMP_FORMAT (plain|custom|tar|directory|cluster),
 # DUMP_CODEC (gzip|none|other: how the dump's bytes are compressed) and DUMP_OPTS.
 detect_dump_format() {
-  local tok prev="" fmt="" comp=""
+  local tok prev="" fmt="" comp="" no_z=()
   set -f
   # shellcheck disable=SC2086
   for tok in ${POSTGRES_EXTRA_OPTS}; do
@@ -38,6 +38,10 @@ detect_dump_format() {
       -F | --format) fmt="${tok}" ;;
       -Z | --compress) comp="${tok}" ;;
     esac
+    # The options without -Z (its value may be the next word), for a directory dump.
+    if [[ "${tok}" != -Z* ]] && [ "${prev}" != "-Z" ]; then
+      no_z+=("${tok}")
+    fi
     case "${tok}" in
       -F?*) fmt="${tok#-F}" ;;
       --format=*) fmt="${tok#--format=}" ;;
@@ -69,7 +73,7 @@ detect_dump_format() {
   esac
   if [ "${DUMP_FORMAT}" = "directory" ]; then
     echo "📂 Directory format (-Fd) detected. Removing compression option..."
-    DUMP_OPTS=$(echo "${POSTGRES_EXTRA_OPTS}" | sed 's/-Z[0-9]*//g' | xargs)
+    DUMP_OPTS="${no_z[*]}"
   fi
 }
 

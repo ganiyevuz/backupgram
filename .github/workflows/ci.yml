@@ -288,6 +288,12 @@ jobs:
       - name: "Scenario: restore cleanup removes only its own files"
         run: bash tests/scenarios.sh restore_cleanup
 
+      - name: "Scenario: cluster and -latest inside a database name"
+        run: bash tests/scenarios.sh lookalike_names
+
+      - name: "Scenario: the webhook hook never prints its URL"
+        run: bash tests/scenarios.sh webhook_hides_url
+
       - name: Test pg_dump backup
         run: |
           rm -rf "$BACKUP_DIR" && mkdir -p "$BACKUP_DIR"
