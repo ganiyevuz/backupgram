@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -136,5 +137,57 @@ func TestValidatePatchAcceptsDBInclude(t *testing.T) {
 	withBackupDir(t)
 	if err := ValidatePatch(map[string]string{"POSTGRES_DB_INCLUDE": "control,tenant_*"}); err != nil {
 		t.Fatalf("POSTGRES_DB_INCLUDE rejected: %v", err)
+	}
+}
+
+// The first would receive the bot token, the second is free curl options: neither may be
+// set over the API, and GET /config does not offer them.
+func TestTokenURLAndCurlOptionsAreBlocked(t *testing.T) {
+	withBackupDir(t)
+	eff, err := Effective()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"TELEGRAM_API_URL", "WEBHOOK_EXTRA_ARGS"} {
+		var he *httpx.Error
+		if err := ValidatePatch(map[string]string{key: "http://bot-api.invalid"}); !errors.As(err, &he) || he.Status != 403 {
+			t.Errorf("PATCH %s: got %v, want a 403", key, err)
+		}
+		if _, ok := eff[key]; ok {
+			t.Errorf("GET /config lists %s", key)
+		}
+	}
+}
+
+// An override saved by a version that still allowed its key leaves both files: the scripts
+// source the shell one as it is. The others stay.
+func TestDropBlockedOverrides(t *testing.T) {
+	dir := withBackupDir(t)
+	if dropped, err := DropBlockedOverrides(); err != nil || dropped != nil {
+		t.Fatalf("without saved overrides: got %v, %v", dropped, err)
+	}
+	if err := saveOverrides(map[string]string{
+		"WEBHOOK_EXTRA_ARGS": "-v", "TELEGRAM_API_URL": "http://bot-api.invalid", "BACKUP_KEEP_DAYS": "5",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dropped, err := DropBlockedOverrides()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(dropped, ","); got != "TELEGRAM_API_URL,WEBHOOK_EXTRA_ARGS" {
+		t.Errorf("dropped %q", got)
+	}
+	for _, name := range []string{".api-overrides.json", ".api-overrides.env"} {
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := string(raw); strings.Contains(s, "TELEGRAM_API_URL") || strings.Contains(s, "WEBHOOK_EXTRA_ARGS") || !strings.Contains(s, "BACKUP_KEEP_DAYS") {
+			t.Errorf("%s after the cleanup: %s", name, s)
+		}
+	}
+	if dropped, err := DropBlockedOverrides(); err != nil || dropped != nil {
+		t.Errorf("a second cleanup: got %v, %v", dropped, err)
 	}
 }

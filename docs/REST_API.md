@@ -271,11 +271,9 @@ the base environment provides.
 | `TELEGRAM_CHAT_ID` | no |
 | `TELEGRAM_THREAD_ID` | no |
 | `TELEGRAM_NOTIFY_ON` | no |
-| `TELEGRAM_API_URL` | no |
 | `TELEGRAM_USE_DEFAULT_API` | no |
 | `BACKUP_MIN_DISK_SPACE` | no |
 | `BACKUP_MAX_AGE_HOURS` | no |
-| `WEBHOOK_EXTRA_ARGS` | no |
 | `TELEGRAM_BOT_TOKEN` | **yes** (write-only) |
 | `TELEGRAM_API_ID` | **yes** (write-only) |
 | `TELEGRAM_API_HASH` | **yes** (write-only) |
@@ -287,8 +285,12 @@ Connection credentials (`POSTGRES_HOST`, `POSTGRES_USER`, `POSTGRES_PASSWORD`,
 all `*_FILE` variants), `BACKUP_DIR`, `BACKUP_ENCRYPTION_KEY`, all
 `REST_API_*` keys, `POSTGRES_CLUSTER`, the security-relevant settings
 (`BACKUP_RLS_GUARD`, `BACKUP_GID`, `BACKUP_LAYOUT`, `BACKUP_MIN_BYTES`,
-`METRICS_ENABLE`, `METRICS_TEXTFILE_DIR`), and any startup-only variable are
+`METRICS_ENABLE`, `METRICS_TEXTFILE_DIR`), `TELEGRAM_API_URL` (it receives the bot
+token), `WEBHOOK_EXTRA_ARGS` (free `curl` options), and any startup-only variable are
 blocked. Attempting to `PATCH` them returns `403 Forbidden`.
+
+An override that an older version saved for a key that is now blocked is removed when the
+container starts, with a line in the log.
 
 ### `*_FILE` precedence caveat
 

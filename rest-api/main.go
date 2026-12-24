@@ -80,6 +80,13 @@ func main() {
 		log.Fatal(err)
 	}
 
+	dropped, err := config.DropBlockedOverrides()
+	if err != nil {
+		log.Printf("⚠️ could not check the saved API overrides: %v", err)
+	} else if len(dropped) > 0 {
+		log.Printf("⚠️ dropped saved API overrides that can no longer be set over the API: %s (set them in the container's environment)", strings.Join(dropped, ", "))
+	}
+
 	schedule := config.Get("SCHEDULE")
 	if schedule == "" {
 		schedule = "@daily"

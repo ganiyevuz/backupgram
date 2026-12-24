@@ -22,6 +22,8 @@ type keySpec struct {
 }
 
 // mutableKeys is the server-enforced whitelist. Anything absent is blocked (403).
+// TELEGRAM_API_URL and WEBHOOK_EXTRA_ARGS stay out: the first receives the write-only bot
+// token, the second is a set of curl options run as the container's user.
 var mutableKeys = map[string]keySpec{
 	"SCHEDULE":                 {validate: validateCron},
 	"BACKUP_KEEP_MINS":         {validate: validateUint},
@@ -39,10 +41,8 @@ var mutableKeys = map[string]keySpec{
 	"TELEGRAM_NOTIFY_ON":       {validate: validateNotifyOn},
 	"TELEGRAM_UPLOAD_METHOD":   {validate: validateUploadMethod},
 	"TELEGRAM_USE_DEFAULT_API": {validate: validateBoolWord},
-	"TELEGRAM_API_URL":         {validate: validateURL},
 	"BACKUP_MIN_DISK_SPACE":    {validate: validateUint},
 	"BACKUP_MAX_AGE_HOURS":     {validate: validateUint},
-	"WEBHOOK_EXTRA_ARGS":       {validate: validateAny},
 	"TELEGRAM_BOT_TOKEN":       {secret: true, validate: validateNonEmpty},
 	"TELEGRAM_API_ID":          {secret: true, validate: validateUint},
 	"TELEGRAM_API_HASH":        {secret: true, validate: validateNonEmpty},
@@ -124,6 +124,30 @@ func saveOverrides(m map[string]string) error {
 		fmt.Fprintf(&b, "export %s=%s\n", k, shellSingleQuote(m[k]))
 	}
 	return writeFileAtomic(overrideEnvPath(), []byte(b.String()))
+}
+
+// DropBlockedOverrides removes persisted overrides of keys that are not mutable (any
+// more) from both files, and returns their names. The scripts source the shell file as it
+// is, so an override saved by an older version would otherwise stay in force.
+func DropBlockedOverrides() ([]string, error) {
+	overrideMu.Lock()
+	defer overrideMu.Unlock()
+	cur, err := loadOverrides()
+	if err != nil {
+		return nil, err
+	}
+	var dropped []string
+	for k := range cur {
+		if _, ok := mutableKeys[k]; !ok {
+			dropped = append(dropped, k)
+			delete(cur, k)
+		}
+	}
+	if len(dropped) == 0 {
+		return nil, nil
+	}
+	sort.Strings(dropped)
+	return dropped, saveOverrides(cur)
 }
 
 func ValidatePatch(patch map[string]string) error {

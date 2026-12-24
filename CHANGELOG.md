@@ -50,6 +50,10 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
   accepted with a warning.
 - `examples/docker-compose.large-files-server.yml` published the Bot API server on every
   network interface; it now binds to `127.0.0.1`. Change your copy if you used it.
+- **Behaviour change:** `PATCH /config` no longer accepts `TELEGRAM_API_URL` and
+  `WEBHOOK_EXTRA_ARGS` (`403`): with the first, an API caller could have the write-only bot
+  token sent to another server; with the second, pass any `curl` option. Set them in the
+  container's environment. Overrides already saved for them are removed at startup.
 
 ### Fixed
 - The MTProto size limit is 2000 MiB (4000 parts of 512 KiB), not 2 GiB: a backup
