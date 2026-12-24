@@ -9,9 +9,11 @@ on:
       - '.gitignore'
       - '.github/workflows/pushrm.yml'
   pull_request:
+    # Workflow changes are tested too (Dependabot's action updates), except what CI never runs.
     paths-ignore:
       - '**.md'
-      - '.github/**'
+      - '.github/dependabot.yml'
+      - '.github/workflows/pushrm.yml'
 
 # Cancel superseded PR runs (avoids piling up redundant multi-arch builds);
 # never cancel an in-progress publish on main.
