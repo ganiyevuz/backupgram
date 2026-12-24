@@ -8,6 +8,8 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
 
 ## [Unreleased]
 
+## [2026.12.2] - 2026-12-24
+
 ### Security
 - Backups, restores and health checks no longer run a file from the backup folder. The
   settings saved through the REST API (`.api-overrides.env`) were executed as a shell script,
