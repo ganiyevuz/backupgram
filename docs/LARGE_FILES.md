@@ -71,7 +71,7 @@ app id, your own or the shared default) or `mtproto`; `botapi` never splits.
 Every backup message's caption includes its own restore id, e.g. `🔖 Restore ID: 4521`. If the `BACKUP_DIR` volume is lost, you can restore straight from Telegram:
 
 ```sh
-docker exec -it my-backup restore --from-telegram 4521 [--chat <chat_id>] [target_db]
+docker exec -it my-backup restore --from-telegram 4521 [--chat <chat_id>] [--any-sender] [target_db]
 ```
 
-`tg-upload` downloads the document for that message over MTProto (preserving the original filename, so GPG/format detection works), and the file is then restored through the normal pipeline. A backup sent in parts takes every part's id, comma-separated in any order (`restore --from-telegram 4521,4522`; the message after the parts lists them): the parts are downloaded, checked to be all the parts of one backup, and joined before the restore. For multi-chat delivery, message ids are per-chat — read the id from the caption in the chat you intend to restore from, and pass `--chat` if it is not the first configured chat.
+`tg-upload` downloads the document for that message over MTProto (preserving the original filename, so GPG/format detection works), and the file is then restored through the normal pipeline. A backup sent in parts takes every part's id, comma-separated in any order (`restore --from-telegram 4521,4522`; the message after the parts lists them): the parts are downloaded, checked to be all the parts of one backup, and joined before the restore. For multi-chat delivery, message ids are per-chat — read the id from the caption in the chat you intend to restore from, and pass `--chat` if it is not the first configured chat. Only a file this bot sent is accepted; `--any-sender` takes one from an earlier bot, or one you uploaded or forwarded yourself.

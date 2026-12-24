@@ -44,6 +44,12 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
   restore an older, unencrypted dump.
 - `restore` keeps its temporary files in private folders with fixed names. A downloaded
   file name with spaces or wildcards could make its cleanup delete unrelated files.
+- **Behaviour change:** `restore --from-telegram` accepts only a file that the configured
+  bot sent, not one that another member of the chat posted. `--any-sender` accepts any:
+  use it for backups sent by an earlier bot. Channel posts, which name no author, are
+  accepted with a warning.
+- `examples/docker-compose.large-files-server.yml` published the Bot API server on every
+  network interface; it now binds to `127.0.0.1`. Change your copy if you used it.
 
 ### Fixed
 - The MTProto size limit is 2000 MiB (4000 parts of 512 KiB), not 2 GiB: a backup

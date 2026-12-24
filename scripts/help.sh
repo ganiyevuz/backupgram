@@ -16,6 +16,8 @@ Commands:
   list [db]               List all backups, optionally filter by database
   list --cleanup-preview  Preview what retention policy would delete
   restore --from-s3 <db|key> [db]  Restore the newest off-site dump of <db>, or one key
+  restore --from-telegram <id>[,<id>] [--chat <id>] [--any-sender] [db]
+                          Restore a backup this bot sent (--any-sender: any file)
   list --s3 [db]          List the off-site dumps (S3), optionally for one database
   status                  Show system status, config, and last backup result
   help                    Show this help message

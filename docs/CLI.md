@@ -127,6 +127,15 @@ Requires `TELEGRAM_API_ID` / `TELEGRAM_API_HASH` / `TELEGRAM_BOT_TOKEN`. The
 backup is downloaded over MTProto (parts are joined first), then restored through
 the normal decrypt / auto-detect pipeline.
 
+Only a file that this bot sent is accepted: any member of the chat can post one, and a
+restore runs the SQL inside it. A channel post does not name its author, so it is
+accepted with a warning (only the channel's admins can post there). For a backup sent by
+an earlier bot, or one you uploaded or forwarded yourself, add `--any-sender`:
+
+```sh
+docker exec -it my-backup restore --from-telegram 4521 --any-sender mydb_restored
+```
+
 ### Restore an unencrypted remote dump
 
 With `BACKUP_ENCRYPTION_KEY` set, a dump from Telegram or the bucket must be encrypted.

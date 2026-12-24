@@ -18,7 +18,9 @@ services:
       TELEGRAM_API_HASH: "${TELEGRAM_API_HASH}"
       TELEGRAM_LOCAL: "true"
     ports:
-      - "8081:8081"
+      # Loopback only: the backup service reaches it over the Compose network, and in local
+      # mode the server can read files on its own disk. Never publish it on every interface.
+      - "127.0.0.1:8081:8081"
     volumes:
       - telegram-bot-api-data:/var/lib/telegram-bot-api
     restart: unless-stopped

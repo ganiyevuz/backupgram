@@ -90,7 +90,8 @@ if [ "$1" = "--from-s3" ]; then
 fi
 
 # --- Restore directly from Telegram by message id ---
-# Usage: restore --from-telegram <message_id>[,<message_id>...] [--chat <chat_id>] [target_db]
+# Usage: restore --from-telegram <message_id>[,<message_id>...] [--chat <chat_id>] [--any-sender] [target_db]
+# Only a file this bot sent is accepted; --any-sender takes any (a dump sent by an older bot).
 # A backup over one MTProto upload was sent in parts (<name>.partNN-of-MM): pass every part's
 # id, comma-separated in any order (the message after the parts lists them); the parts are
 # joined back into the backup before the restore.
@@ -98,16 +99,20 @@ if [ "$1" = "--from-telegram" ]; then
   TG_MESSAGE_ID="$2"
 
   if ! [[ "${TG_MESSAGE_ID}" =~ ^[0123456789]+(,[0123456789]+)*$ ]]; then
-    echo "❌ Usage: restore --from-telegram <message_id>[,<message_id>...] [--chat <chat_id>] [target_db]" >&2
+    echo "❌ Usage: restore --from-telegram <message_id>[,<message_id>...] [--chat <chat_id>] [--any-sender] [target_db]" >&2
     exit 1
   fi
 
   shift 2
   TG_CHAT=""
-  if [ "$1" = "--chat" ]; then
-    TG_CHAT="$2"
-    shift 2
-  fi
+  TG_ARGS=()
+  while :; do
+    case "$1" in
+      --chat) TG_CHAT="$2"; shift 2 ;;
+      --any-sender) TG_ARGS+=(--any-sender); shift ;;
+      *) break ;;
+    esac
+  done
   TARGET_DB="$1"
   if [ -z "${TELEGRAM_API_ID}" ] || [ -z "${TELEGRAM_API_HASH}" ] || [ -z "${TELEGRAM_BOT_TOKEN}" ]; then
     echo "❌ Restore from Telegram requires TELEGRAM_API_ID, TELEGRAM_API_HASH, and TELEGRAM_BOT_TOKEN." >&2
@@ -138,7 +143,7 @@ if [ "$1" = "--from-telegram" ]; then
     echo "⬇️ Downloading backup from Telegram (message ${TG_ID}, chat ${TG_CHAT})..."
     # Capture inside the `if` condition: under `set -e` a bare `VAR=$(failing-cmd)`
     # assignment would abort before our friendly check runs; `if` conditions are exempt.
-    if ! DOWNLOADED=$(tg-upload download --chat "${TG_CHAT}" --message "${TG_ID}" --out "${TG_TMPDIR}/parts"); then
+    if ! DOWNLOADED=$(tg-upload download --chat "${TG_CHAT}" --message "${TG_ID}" --out "${TG_TMPDIR}/parts" "${TG_ARGS[@]}"); then
       echo "❌ Failed to download backup from Telegram." >&2
       exit 1
     fi

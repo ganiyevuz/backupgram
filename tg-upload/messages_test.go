@@ -96,3 +96,26 @@ func TestDocumentFromMessagesSanitizesFilename(t *testing.T) {
 		}
 	}
 }
+
+// A restore runs the SQL inside the file, so only a message the bot itself sent is taken.
+func TestCheckSender(t *testing.T) {
+	const botID = 9
+	tests := []struct {
+		name            string
+		msg             tg.Message
+		warned, refused bool
+	}{
+		{"sent by this session's bot", tg.Message{Out: true}, false, false},
+		{"from the bot's id", tg.Message{FromID: &tg.PeerUser{UserID: botID}}, false, false},
+		{"another member", tg.Message{FromID: &tg.PeerUser{UserID: 8}}, false, true},
+		{"private chat, no author", tg.Message{}, false, true},
+		{"anonymous group admin", tg.Message{FromID: &tg.PeerChannel{ChannelID: botID}}, false, true},
+		{"channel post", tg.Message{Post: true}, true, false},
+	}
+	for _, tt := range tests {
+		warning, err := checkSender(&tt.msg, botID)
+		if (warning != "") != tt.warned || (err != nil) != tt.refused {
+			t.Errorf("%s: warning %q, error %v; want warned=%v refused=%v", tt.name, warning, err, tt.warned, tt.refused)
+		}
+	}
+}

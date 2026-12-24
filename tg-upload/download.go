@@ -21,6 +21,7 @@ func runDownload(ctx context.Context, args []string) error {
 	chat := fs.String("chat", "", "source chat id (required)")
 	msgID := fs.Int("message", 0, "message id of the backup (required)")
 	out := fs.String("out", ".", "output directory")
+	anySender := fs.Bool("any-sender", false, "accept a file this bot did not send")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -45,6 +46,10 @@ func runDownload(ctx context.Context, args []string) error {
 		if _, err := client.Auth().Bot(ctx, botToken); err != nil {
 			return fmt.Errorf("bot auth: %w", err)
 		}
+		self, err := client.Self(ctx)
+		if err != nil {
+			return fmt.Errorf("bot identity: %w", err)
+		}
 		api := tg.NewClient(client)
 
 		msgs, err := fetchMessage(ctx, api, peer, *msgID)
@@ -54,6 +59,20 @@ func runDownload(ctx context.Context, args []string) error {
 		doc, name, err := documentFromMessages(msgs, *msgID)
 		if err != nil {
 			return fmt.Errorf("no backup file in message %d of chat %s: %w", *msgID, *chat, err)
+		}
+
+		msg, err := messageByID(msgs, *msgID)
+		if err != nil {
+			return err
+		}
+		if !*anySender {
+			warning, err := checkSender(msg, self.ID)
+			if err != nil {
+				return fmt.Errorf("message %d refused: %w (--any-sender accepts it)", *msgID, err)
+			}
+			if warning != "" {
+				fmt.Fprintf(os.Stderr, "tg-upload: ⚠️ message %d: %s\n", *msgID, warning)
+			}
 		}
 
 		dest := filepath.Join(*out, name)
