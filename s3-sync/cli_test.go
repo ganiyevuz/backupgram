@@ -101,6 +101,61 @@ func TestRunSyncStopsAtTheTimeLimit(t *testing.T) {
 	}
 }
 
+// An upload that never ends takes the uploads' time only: the bucket is still pruned, and the
+// status names each database's newest copy.
+func TestRunSyncKeepsTimeForPruneAndStatus(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "last", "big-20261124-040000.dump.gpg"), 100)
+	writeFile(t, filepath.Join(dir, "last", "small-20261124-040000.dump.gpg"), 10)
+	status := filepath.Join(t.TempDir(), "status")
+	st := newFake()
+	st.objects["p/big/big-20261123-040000.dump.gpg"] = make([]byte, 90)
+	st.objects["p/small/small-20260908-040000.dump.gpg"] = make([]byte, 9) // expired
+	st.putHook = func(ctx context.Context, key string) error {
+		if strings.HasPrefix(key, "p/big/") {
+			<-ctx.Done()
+		}
+		return ctx.Err()
+	}
+	st.listHook = func(ctx context.Context, _ int) error { return ctx.Err() }
+	env := baseEnv()
+	env["S3_PREFIX"] = "p"
+	env["S3_SYNC_TIMEOUT"] = "2"
+	code, _, errOut := runWith(t, st, env, "sync", "--dir", dir, "--status", status)
+	if code != 1 {
+		t.Errorf("a sync with an unfinished upload: exit %d, want 1", code)
+	}
+	if !strings.Contains(errOut, "⚠️ off-site: the uploads ran out of time (S3_SYNC_TIMEOUT; its last 1s are kept") ||
+		strings.Contains(errOut, "the sync stopped after") {
+		t.Errorf("stderr = %s", errOut)
+	}
+	if _, ok := st.objects["p/small/small-20260908-040000.dump.gpg"]; ok {
+		t.Error("the expired object was not pruned")
+	}
+	raw, err := os.ReadFile(status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"result failed ", "/big/p/big/big-20261123-040000.dump.gpg\n", "/small/p/small/small-20261124-040000.dump.gpg\n"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("status lacks %q:\n%s", want, raw)
+		}
+	}
+}
+
+func TestSyncReserve(t *testing.T) {
+	for limit, want := range map[time.Duration]time.Duration{
+		time.Second:    500 * time.Millisecond,
+		time.Minute:    10 * time.Second,
+		time.Hour:      3 * time.Minute,
+		24 * time.Hour: 5 * time.Minute,
+	} {
+		if got := syncReserve(limit); got != want {
+			t.Errorf("syncReserve(%v) = %v, want %v", limit, got, want)
+		}
+	}
+}
+
 // The status file counts the live databases, and its newest lines cover them only, none when
 // the bucket could not be listed after the sync.
 func TestRunSyncCommandNewestLines(t *testing.T) {

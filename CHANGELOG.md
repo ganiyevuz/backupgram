@@ -8,6 +8,15 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
 
 ## [Unreleased]
 
+### Fixed
+- One dump too large to upload within `S3_SYNC_TIMEOUT` no longer keeps the other databases'
+  newest dumps from reaching the bucket: every sync tried it before the databases that sort
+  after it, and ran out of time. The newest dump of each database now goes up first, the
+  smallest of them first.
+- Uploads that run out of time no longer keep the bucket from being pruned, nor the
+  per-database `backupgram_offsite_*` metrics from being written: the last 5% of
+  `S3_SYNC_TIMEOUT` (from 10 seconds to 5 minutes) is kept for them.
+
 ## [2026.12.2] - 2026-12-24
 
 ### Security

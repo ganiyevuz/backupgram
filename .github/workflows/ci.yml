@@ -257,6 +257,9 @@ jobs:
       - name: "Scenario: off-site retention tiers"
         run: bash tests/scenarios.sh s3_prune_tiers
 
+      - name: "Scenario: a dump too large for the off-site time limit"
+        run: bash tests/scenarios.sh s3_oversized_dump
+
       - name: "Scenario: S3_PRUNE=FALSE"
         run: bash tests/scenarios.sh s3_no_prune
 

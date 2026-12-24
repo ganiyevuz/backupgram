@@ -78,6 +78,32 @@ func TestPlanUploadsNewestFirst(t *testing.T) {
 	}
 }
 
+// Each database's newest dump goes before every older one, the smallest first, so one that
+// takes the whole time limit holds up no other database's newest copy.
+func TestPlanUploadsLargestNewestLast(t *testing.T) {
+	now := at(2026, 11, 24, 12)
+	file := func(db string, day int, size int64) LocalFile {
+		stamp := at(2026, 11, day, 4)
+		return LocalFile{Name: db + "-" + stamp.Format("20060102-150405") + ".dump.gpg", DB: db, Stamp: stamp, Size: size}
+	}
+	files := []LocalFile{
+		file("aaa", 24, 9000), file("aaa", 23, 8000),
+		file("mmm", 24, 50), file("mmm", 23, 40),
+		file("old", 20, 30), // its newest dump is older than the others' second ones
+		file("sent", 24, 5), file("sent", 23, 1),
+	}
+	remote := map[string]int64{ObjectKey("p", "sent", files[5].Name): 5}
+	uploads, present := PlanUploads(files, remote, "p", false, newKeeper(policy, now, nil, files, nil))
+	var got []string
+	for _, u := range uploads {
+		got = append(got, u.File.DB+" "+u.File.Stamp.Format("02"))
+	}
+	want := []string{"old 20", "mmm 24", "aaa 24", "aaa 23", "mmm 23", "sent 23"}
+	if !reflect.DeepEqual(got, want) || present != 1 {
+		t.Errorf("uploads %v present %d\nwant    %v present 1", got, present, want)
+	}
+}
+
 func TestPlanPrune(t *testing.T) {
 	now := at(2026, 11, 24, 12)
 	objects := []RemoteObject{

@@ -19,6 +19,8 @@ type fakeStorage struct {
 	// listHook runs before each List with its call number (from 1); an error fails that List.
 	listHook func(ctx context.Context, call int) error
 	lists    int
+	// putHook runs before each Put; an error fails that Put.
+	putHook func(ctx context.Context, key string) error
 }
 
 func newFake() *fakeStorage {
@@ -45,7 +47,12 @@ func (f *fakeStorage) List(ctx context.Context, prefix string) ([]ObjectInfo, er
 	return out, nil
 }
 
-func (f *fakeStorage) Put(_ context.Context, key, path string, _ int64) error {
+func (f *fakeStorage) Put(ctx context.Context, key, path string, _ int64) error {
+	if f.putHook != nil {
+		if err := f.putHook(ctx, key); err != nil {
+			return err
+		}
+	}
 	if err := f.putErr[key]; err != nil {
 		return err
 	}

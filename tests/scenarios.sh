@@ -1638,6 +1638,69 @@ scenario_telegram_smart_routing() {
   rm -rf "${shims}"
 }
 
+# A dump that cannot be uploaded within S3_SYNC_TIMEOUT holds up nothing else: the other
+# databases' newest dumps, the pruning and the per-database metrics.
+scenario_s3_oversized_dump() {
+  fresh_backup_dir
+  s3_env
+  local work now old proxy i
+  work="$(mktemp -d)"
+  now="$(date -d '1 hour ago' +%Y%m%d-%H%M%S)"
+  old="$(date -d '10 days ago' +%Y%m%d)-120000"
+  mkdir -p "${BACKUP_DIR}/last"
+  export S3_KEEP_DAYS=2 S3_KEEP_WEEKS=0 S3_KEEP_MONTHS=0 METRICS_TEXTFILE_DIR="${work}" PROJECT_NAME=""
+  head -c 1000 /dev/urandom > "${BACKUP_DIR}/last/zzz-${old}.dump.gpg"
+  S3_PRUNE="FALSE" run_uploader
+  expect_rc 0 "the upload of an old dump"
+
+  # A slow link: a proxy that passes at most 4 MB on from each connection, then stalls.
+  cat > "${work}/proxy.pl" <<'EOF'
+use strict; use IO::Socket::INET; use IO::Select;
+my ($to, $portfile) = @ARGV;
+$SIG{CHLD} = 'IGNORE';
+my $l = IO::Socket::INET->new(Listen => 20, LocalAddr => '127.0.0.1', LocalPort => 0) or die;
+open(my $f, '>', "$portfile.tmp") or die; print $f $l->sockport; close $f;
+rename "$portfile.tmp", $portfile;
+alarm 90;
+while (1) {
+  my $c = $l->accept or next;
+  next if fork;
+  alarm 90;
+  my $s = IO::Socket::INET->new(PeerAddr => $to) or exit;
+  my ($sel, $sent) = (IO::Select->new($c, $s), 0);
+  while (1) {
+    for my $r ($sel->can_read) {
+      sysread($r, my $buf, 65536) or exit;
+      my $w = $r == $c ? $s : $c;
+      while (length $buf) { my $n = syswrite($w, $buf) or exit; substr($buf, 0, $n) = ''; $sent += $n if $r == $c }
+      sleep 90 if $sent > 4_000_000;
+    }
+  }
+}
+EOF
+  perl "${work}/proxy.pl" "${TEST_S3_ENDPOINT#*://}" "${work}/port" >/dev/null 2>&1 &
+  proxy=$!
+  for i in $(seq 1 50); do [ -s "${work}/port" ] && break; sleep 0.1; done
+  [ -s "${work}/port" ] || fail "the slow proxy did not start"
+
+  # "aaa" sorts first; the file is sparse.
+  truncate -s 40M "${BACKUP_DIR}/last/aaa-${now}.dump.gpg"
+  mv "${BACKUP_DIR}/last/zzz-${old}.dump.gpg" "${work}/"
+  head -c 1000 /dev/urandom > "${BACKUP_DIR}/last/zzz-${now}.dump.gpg"
+  S3_ENDPOINT="http://127.0.0.1:$(cat "${work}/port")" S3_SYNC_TIMEOUT=10 run_uploader
+  kill "${proxy}" 2>/dev/null || true
+  expect_rc 1 "a sync with a dump too large for the time limit"
+  expect_out "⚠️ aaa: off-site upload failed"
+  expect_out "⚠️ off-site: the uploads ran out of time"
+  expect_no_out "the sync stopped after"
+  [ "$(s3_keys)" = "test/zzz/zzz-${now}.dump.gpg" ] \
+    || fail "the bucket should hold only the newest dump of zzz:\n$(s3_keys)"
+  grep -q '^backupgram_offsite_last_size_bytes{.*database="zzz"} 1000$' "${work}/backupgram-offsite.prom" \
+    || fail "no metric for zzz:\n$(cat "${work}/backupgram-offsite.prom")"
+  grep -q '^backupgram_offsite_last_timestamp_seconds{.*database="aaa"} 0$' "${work}/backupgram-offsite.prom" \
+    || fail "the metrics do not show that aaa has no copy"
+}
+
 # The settings saved by the REST API are read as data, only while the API is on, and only
 # those it would accept: write access to BACKUP_DIR never runs a command.
 scenario_saved_api_settings() {

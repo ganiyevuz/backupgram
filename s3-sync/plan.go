@@ -69,12 +69,21 @@ func (k keeper) keeps(db string, stamp time.Time) bool {
 
 // PlanUploads returns the local dumps whose key is missing from the bucket or holds a
 // different size, and how many are already there. With pruning on, a dump the policy
-// would delete straight away is not uploaded. The uploads go newest first (then by
-// database and name), so a backlog that S3_SYNC_TIMEOUT cuts short sends the newest
-// copies first.
+// would delete straight away is not uploaded.
+//
+// S3_SYNC_TIMEOUT may cut the uploads short, and an unfinished one starts over in the next
+// sync. So each database's newest local dump goes first, the smallest of them first: one too
+// large for the time limit holds up no other database's newest copy. The older dumps follow,
+// newest first. Equals go newest first, then by database and name.
 func PlanUploads(files []LocalFile, remote map[string]int64, prefix string, prune bool, k keeper) ([]Upload, int) {
 	var uploads []Upload
 	present := 0
+	newest := map[string]time.Time{}
+	for _, f := range files {
+		if cur, ok := newest[f.DB]; !ok || f.Stamp.After(cur) {
+			newest[f.DB] = f.Stamp
+		}
+	}
 	for _, f := range files {
 		key := ObjectKey(prefix, f.DB, f.Name)
 		if size, ok := remote[key]; ok && size == f.Size {
@@ -88,6 +97,13 @@ func PlanUploads(files []LocalFile, remote map[string]int64, prefix string, prun
 	}
 	sort.Slice(uploads, func(i, j int) bool {
 		a, b := uploads[i].File, uploads[j].File
+		aNewest, bNewest := a.Stamp.Equal(newest[a.DB]), b.Stamp.Equal(newest[b.DB])
+		if aNewest != bNewest {
+			return aNewest
+		}
+		if aNewest && a.Size != b.Size {
+			return a.Size < b.Size
+		}
 		if !a.Stamp.Equal(b.Stamp) {
 			return a.Stamp.After(b.Stamp)
 		}

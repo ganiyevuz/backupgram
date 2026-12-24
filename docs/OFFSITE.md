@@ -33,8 +33,11 @@ The off-site copy is added on top, and only dumps leave the server:
   failed and is retried on the next sync. A key that exists with a different size (an
   interrupted or replaced upload) is uploaded again. Each sync has a time limit
   (`S3_SYNC_TIMEOUT`), so a stalled endpoint holds up the backups (their lock) for at
-  most `S3_SYNC_TIMEOUT` (plus up to 5 seconds to abort an unfinished upload). A
-  backlog goes up newest first, so the newest copy arrives before the time limit.
+  most `S3_SYNC_TIMEOUT` (plus up to 5 seconds to abort an unfinished upload). Each
+  database's newest dump goes up first, the smallest of them first, so one dump too
+  large for the time limit does not hold up the newest copy of the other databases.
+  Older dumps follow, newest first. The end of the time limit (5% of it, from 10 seconds
+  to 5 minutes) is kept for the pruning and the metrics.
 - `list --s3` and `restore --from-s3` read straight from the bucket.
 
 Only an object at exactly `<S3_PREFIX>/<db>/<file>` with a stamped file name
@@ -191,7 +194,7 @@ container exits well within Docker's 10 s stop timeout.
 | `S3_KEEP_DAYS` / `S3_KEEP_WEEKS` / `S3_KEEP_MONTHS` | `BACKUP_KEEP_DAYS` / `_WEEKS` / `_MONTHS` | Remote retention tiers. Empty means the container's own `BACKUP_KEEP_*` (the image defaults `7` / `4` / `6` unless you set them), as the container was started with: a `BACKUP_KEEP_*` changed through the REST API does not change them. |
 | `S3_PRUNE` | `TRUE` | `FALSE` = upload only; backupgram never deletes from the bucket. |
 | `S3_ALLOW_UNENCRYPTED` | `FALSE` | `TRUE` also uploads dumps without a `.gpg` suffix. |
-| `S3_SYNC_TIMEOUT` | `3600` | Time limit of one sync, in whole seconds from 1 to 999999999. A sync that reaches it stops, counts as failed and is retried on the next run (`⚠️ off-site: the sync stopped after …`). Raise it when large dumps go over a slow link: a 10 GB dump at 20 Mbit/s takes more than an hour. A sync stopped by the limit, or in the uploader by `docker stop`, tries to abort its unfinished upload, which a stalled endpoint may not answer and a sync killed outright cannot do (in backup mode, one still running when `docker stop` ends the backup, see [At the end of a backup run](#a-at-the-end-of-a-backup-run)): set the bucket's lifecycle rule for incomplete multipart uploads ([Providers](#providers)). With the sync at the end of each backup run, keep it below the `SCHEDULE` interval minus the time the dumps take: a run still holding the lock at the next tick makes that tick skip (it exits `75` and dumps nothing). |
+| `S3_SYNC_TIMEOUT` | `3600` | Time limit of one sync, in whole seconds from 1 to 999999999. A sync that reaches it stops, counts as failed and is retried on the next run (`⚠️ off-site: the sync stopped after …`). Raise it when large dumps go over a slow link: a 10 GB dump at 20 Mbit/s takes more than an hour. An unfinished upload starts over in the next sync, so a dump that never fits never arrives, and the older dumps, which come after it, wait too. A sync stopped by the limit, or in the uploader by `docker stop`, tries to abort its unfinished upload, which a stalled endpoint may not answer and a sync killed outright cannot do (in backup mode, one still running when `docker stop` ends the backup, see [At the end of a backup run](#a-at-the-end-of-a-backup-run)): set the bucket's lifecycle rule for incomplete multipart uploads ([Providers](#providers)). With the sync at the end of each backup run, keep it below the `SCHEDULE` interval minus the time the dumps take: a run still holding the lock at the next tick makes that tick skip (it exits `75` and dumps nothing). |
 | `S3_SCHEDULE` | `*/15 * * * *` | Cron expression of the uploader. Uploader mode only. |
 | `BACKUPGRAM_MODE` | `backup` | `backup` or `s3-sync` (the uploader). |
 
@@ -363,6 +366,7 @@ Log lines (the failures go to stderr):
 ⚠️ off-site prune: could not delete <key> (<reason>).
 ⚠️ off-site prune skipped: no dump in /backups/last (a new or wrong folder?). Nothing deleted.
 ⚠️ off-site: no dump in /backups/last (a new or wrong folder?).
+⚠️ off-site: the uploads ran out of time (S3_SYNC_TIMEOUT; its last 180s are kept for the pruning and the metrics).
 ⚠️ off-site: the sync stopped after 3600s (S3_SYNC_TIMEOUT). It will be retried on the next run.
 ⚠️ off-site: skipped, an S3 setting is invalid (see above). The local backup is not affected.
 ⚠️ Off-site sync did not complete; the next run retries.

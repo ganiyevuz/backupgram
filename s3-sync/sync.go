@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -15,6 +16,7 @@ type Settings struct {
 	Retention        Retention
 	Prune            bool
 	AllowUnencrypted bool
+	Reserve          time.Duration // kept from ctx's time limit for the pruning and the final listing
 }
 
 // Result counts one sync's work. OK is false when an eligible upload failed, the bucket
@@ -76,8 +78,14 @@ func RunSync(ctx context.Context, st Storage, s Settings, dir string, now time.T
 
 	uploads, present := PlanUploads(files, remote, s.Prefix, prune, newKeeper(s.Retention, now, live, files, stampedObjects(s.Prefix, listing)))
 	res.Present = present
+	uploadCtx := ctx
+	if deadline, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		uploadCtx, cancel = context.WithDeadline(ctx, deadline.Add(-s.Reserve))
+		defer cancel()
+	}
 	for _, u := range uploads {
-		if err := putVerified(ctx, st, u); err != nil {
+		if err := putVerified(uploadCtx, st, u); err != nil {
 			fmt.Fprintf(errOut, "⚠️ %s: off-site upload failed (%v). It will be retried on the next run.\n", u.File.DB, err)
 			res.Failed++
 			res.OK = false
@@ -86,6 +94,10 @@ func RunSync(ctx context.Context, st Storage, s Settings, dir string, now time.T
 		fmt.Fprintf(out, "☁️ %s: uploaded %s (%s)\n", u.File.DB, u.Key, humanSize(u.File.Size))
 		res.Uploaded++
 		remote[u.Key] = u.File.Size
+	}
+	if res.Failed > 0 && ctx.Err() == nil && errors.Is(uploadCtx.Err(), context.DeadlineExceeded) {
+		fmt.Fprintf(errOut, "⚠️ off-site: the uploads ran out of time (S3_SYNC_TIMEOUT; its last %ds are kept for the pruning and the metrics).\n",
+			int64(s.Reserve/time.Second))
 	}
 
 	if prune {

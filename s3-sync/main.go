@@ -57,6 +57,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, out, er
 	return cmd(ctx, args[1:], env, st, out, errOut, now)
 }
 
+// syncReserve is the end of a sync's time limit in which nothing is uploaded, so that uploads
+// that never finish do not keep the bucket from being pruned, nor the status file from naming
+// each database's newest copy: 5% of the limit, from 10 seconds to 5 minutes, at most half.
+func syncReserve(limit time.Duration) time.Duration {
+	return min(max(limit/20, 10*time.Second), 5*time.Minute, limit/2)
+}
+
 func cmdSync(ctx context.Context, args []string, env Env, st Storage, out, errOut io.Writer, now func() time.Time) int {
 	fs := flag.NewFlagSet("sync", flag.ContinueOnError)
 	fs.SetOutput(errOut)
@@ -67,7 +74,7 @@ func cmdSync(ctx context.Context, args []string, env Env, st Storage, out, errOu
 		return 2
 	}
 	s := Settings{Location: env.Location(), Prefix: env.Prefix, Retention: env.Retention,
-		Prune: env.Prune, AllowUnencrypted: env.AllowUnencrypted}
+		Prune: env.Prune, AllowUnencrypted: env.AllowUnencrypted, Reserve: syncReserve(env.SyncTimeout)}
 	// Only a sync has a time limit: a stalled endpoint must not hold the backup's lock (or the
 	// uploader's) forever. A restore's get may rightly take hours.
 	ctx, cancel := context.WithTimeout(ctx, env.SyncTimeout)

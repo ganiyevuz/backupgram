@@ -327,7 +327,10 @@ Each sync stops at `S3_SYNC_TIMEOUT` (an hour by default; `SIGTERM` stops it too
 `docker stop` delivers in the uploader) and
 then counts as failed, so a stalled endpoint holds the backup's lock, or the
 uploader's, for at most `S3_SYNC_TIMEOUT` (plus up to 5 seconds to abort an unfinished
-upload; the uploads not yet started send nothing).
+upload; the uploads not yet started send nothing). The uploads stop a little earlier: the
+last 5% of the limit (from 10 seconds to 5 minutes, at most half) is kept for the pruning
+and the final listing. They go in this order: the newest dump of each database, smallest
+first, then the older ones, newest first.
 
 ```mermaid
 flowchart TD
