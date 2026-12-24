@@ -8,6 +8,17 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
 
 ## [Unreleased]
 
+### Changed
+- `restore --from-telegram` downloads about four times faster (200 MB in 14 seconds instead
+  of 56 on a test server): it uses Telegram's file servers, which do not have the download
+  limit of the regular connection. It also shows its progress.
+- One upload or download may take longer than an hour: the limit now grows with the size of
+  the file, to about two hours for 2000 MB.
+
+### Fixed
+- A download from Telegram that loses its connection carries on with the missing parts
+  instead of failing, as uploads already did, and a file that arrives incomplete is an error.
+
 ### Security
 - The image build checks the downloaded `go-cron` against a fixed SHA-256, and stops when it
   differs. The Debian images now carry the static build, as the Alpine ones do: the same

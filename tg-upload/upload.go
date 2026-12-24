@@ -58,7 +58,7 @@ func runUpload(ctx context.Context, args []string) error {
 		return fmt.Errorf("stat file: %w", err)
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, transferTimeout(stat.Size()))
 	defer cancel()
 
 	baseName := filepath.Base(*file)

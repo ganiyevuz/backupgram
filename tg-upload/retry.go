@@ -47,15 +47,21 @@ func (c *retryClient) UploadSaveBigFilePart(ctx context.Context, req *tg.UploadS
 }
 
 func (c *retryClient) retry(ctx context.Context, part int, send func() (bool, error)) (bool, error) {
+	return retryPart(ctx, part, c.attempts, c.sleep, retryable, send)
+}
+
+// retryPart calls do until it succeeds, fails with an error that `again` does not accept,
+// or has been tried `attempts` times, with a growing pause in between.
+func retryPart[T any](ctx context.Context, part, attempts int, sleep func(context.Context, time.Duration) error, again func(context.Context, error) bool, do func() (T, error)) (T, error) {
 	backoff := partBackoffMin
 	for attempt := 1; ; attempt++ {
-		ok, err := send()
-		if err == nil || !retryable(ctx, err) || attempt >= c.attempts {
-			return ok, err
+		res, err := do()
+		if err == nil || attempt >= attempts || !again(ctx, err) {
+			return res, err
 		}
-		fmt.Fprintf(os.Stderr, "tg-upload: ⚠️ part %d failed (try %d/%d), retrying in %s: %v\n", part, attempt, c.attempts, backoff, err)
-		if serr := c.sleep(ctx, backoff); serr != nil {
-			return false, err
+		fmt.Fprintf(os.Stderr, "tg-upload: ⚠️ part %d failed (try %d/%d), retrying in %s: %v\n", part, attempt, attempts, backoff, err)
+		if serr := sleep(ctx, backoff); serr != nil {
+			return res, err
 		}
 		backoff = min(backoff*2, partBackoffMax)
 	}
@@ -85,4 +91,10 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	case <-t.C:
 		return nil
 	}
+}
+
+// transferTimeout bounds one upload or download: an hour, plus the time the file takes at
+// 512 KB/s (a 2000 MiB file gets about two hours).
+func transferTimeout(size int64) time.Duration {
+	return time.Hour + time.Duration(size/(512*1024))*time.Second
 }
