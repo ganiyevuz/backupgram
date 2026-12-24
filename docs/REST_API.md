@@ -279,6 +279,26 @@ the base environment provides.
 | `TELEGRAM_API_HASH` | **yes** (write-only) |
 | `WEBHOOK_URL` | **yes** (write-only) |
 
+### Accepted values
+
+These settings end up on a command line, so the API checks them and answers `400` with
+the reason. A value in the container's environment is not checked.
+
+| Key | Accepted |
+|---|---|
+| `TELEGRAM_CHAT_ID` | numeric ids or `@channel` names, comma-separated |
+| `TELEGRAM_THREAD_ID` | a number, or empty |
+| `POSTGRES_DB` | names without `/`, `=` or `:`, comma-separated |
+| `POSTGRES_EXTRA_OPTS` | known `pg_dump` / `pg_dumpall` options: format, compression, jobs, schema, table and extension filters, sections, `--lock-wait-timeout`, and switches such as `--no-owner` or `--enable-row-security` |
+
+Refused in `POSTGRES_EXTRA_OPTS`: connection options (`-h`, `-p`, `-U`, `-d`, `--role`),
+files (`-f`, `--filter`), `--include-foreign-data`, abbreviated or combined options
+(`--form=c`, `-Ox`: write `-O -x`), and quotes or backslashes in a value. Set those in the
+container's environment.
+
+An override that an older version saved and that would be refused now stays in force, and
+the container logs a warning naming it at startup.
+
 ### Blocked keys (always 403)
 
 Connection credentials (`POSTGRES_HOST`, `POSTGRES_USER`, `POSTGRES_PASSWORD`,

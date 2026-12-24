@@ -54,6 +54,11 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
   `WEBHOOK_EXTRA_ARGS` (`403`): with the first, an API caller could have the write-only bot
   token sent to another server; with the second, pass any `curl` option. Set them in the
   container's environment. Overrides already saved for them are removed at startup.
+- **Behaviour change:** `PATCH /config` checks `TELEGRAM_CHAT_ID`, `TELEGRAM_THREAD_ID`,
+  `POSTGRES_DB` and `POSTGRES_EXTRA_OPTS` (`400`), which took any text: only known, safe
+  `pg_dump` options are accepted, and no connection or file options. Values in the
+  container's environment are not restricted. Saved overrides that would be refused now
+  stay in force, with a warning at startup. See [docs/REST_API.md](docs/REST_API.md).
 
 ### Fixed
 - The MTProto size limit is 2000 MiB (4000 parts of 512 KiB), not 2 GiB: a backup

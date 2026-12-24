@@ -87,6 +87,10 @@ func main() {
 		log.Printf("⚠️ dropped saved API overrides that can no longer be set over the API: %s (set them in the container's environment)", strings.Join(dropped, ", "))
 	}
 
+	if bad, err := config.InvalidOverrides(); err == nil && len(bad) > 0 {
+		log.Printf("⚠️ saved API overrides hold values the API no longer accepts, still in use: %s (check them, then PATCH or DELETE them)", strings.Join(bad, ", "))
+	}
+
 	schedule := config.Get("SCHEDULE")
 	if schedule == "" {
 		schedule = "@daily"
