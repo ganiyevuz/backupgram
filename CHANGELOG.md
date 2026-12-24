@@ -8,6 +8,8 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
 
 ## [Unreleased]
 
+## [2026.12.1] - 2026-12-24
+
 ### Fixed
 - Databases with a space in their name: auto-discovery split `my shop` into `my` and
   `shop`, so it was not backed up. `POSTGRES_DB`, `POSTGRES_DB_INCLUDE` and
