@@ -26,7 +26,7 @@ init.sh (ENTRYPOINT)
   └─ otherwise:             exec go-cron -s "$SCHEDULE" -p "$HEALTHCHECK_PORT" [-i] -- /backup.sh
 ```
 
-`go-cron` (downloaded from prodrigestivill/go-cron in the Dockerfile) owns the schedule and serves the healthcheck port; `-i` (from `BACKUP_ON_START=TRUE`) runs one backup immediately. With the REST API or metrics on, `backupgram-api` builds the same go-cron args itself (`rest-api/main.go`) and runs backups/restores as jobs that exec the in-image absolute paths `/backup.sh` / `/restore.sh`.
+`go-cron` (downloaded from prodrigestivill/go-cron in the Dockerfile; a new version needs new `GOCRON_SHA256_*` values, see `generate-docker-bake.sh`) owns the schedule and serves the healthcheck port; `-i` (from `BACKUP_ON_START=TRUE`) runs one backup immediately. With the REST API or metrics on, `backupgram-api` builds the same go-cron args itself (`rest-api/main.go`) and runs backups/restores as jobs that exec the in-image absolute paths `/backup.sh` / `/restore.sh`.
 
 **`backupgram-api` modes** (`rest-api/main.go`, `server.Router`): `/healthz` always; `GET /metrics` when `METRICS_ENABLE=TRUE` (unauthenticated, serves `${BACKUP_DIR}/.metrics.prom`; an empty 200 before the first run); the token-protected REST routes only when `REST_API_ENABLE=TRUE`. A token is required only for the REST API, so `METRICS_ENABLE=TRUE` alone is a metrics-only server. `/metrics` exposes database names and results, so the docs tell users to keep `REST_API_PORT` on an internal network.
 

@@ -2,6 +2,8 @@
 
 set -e
 
+# A new version needs its checksums too: GOCRON_SHA256_* in both Dockerfiles and
+# tests/runner.Dockerfile, and the version and checksum in ci.yml.
 GOCRONVER="v0.0.11"
 MAIN_TAG="18"
 TAGS_EXTRA="17 16 15"

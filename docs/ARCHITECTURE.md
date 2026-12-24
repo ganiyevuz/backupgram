@@ -91,7 +91,8 @@ init.sh (ENTRYPOINT)
   └─ otherwise:                                    exec go-cron -s "$SCHEDULE" -- /backup.sh
 ```
 
-`go-cron` (from prodrigestivill/go-cron, downloaded in the Dockerfile) owns the
+`go-cron` (from prodrigestivill/go-cron, downloaded in the Dockerfile and checked against a
+fixed SHA-256) owns the
 schedule and serves the healthcheck on `HEALTHCHECK_PORT`. It invokes
 `backup.sh` once per `SCHEDULE`. With the REST API or metrics on,
 `backupgram-api` is PID 1 and runs go-cron as a child; it serves `/healthz`,

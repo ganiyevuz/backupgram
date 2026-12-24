@@ -40,6 +40,9 @@ RUN GOARM="$(echo "${TARGETVARIANT}" | sed 's/^v//')" \
 FROM postgres:$BASETAG
 
 ARG GOCRONVER=v0.0.11
+# SHA-256 of the unpacked go-cron-linux-<arch>-static binaries of GOCRONVER: change them together.
+ARG GOCRON_SHA256_AMD64=c515b040d2bd70328bca4c9c1b52a14317ac2474e40f4ac618a9870438cd9624
+ARG GOCRON_SHA256_ARM64=769d8770db49ebd3c2557801123f83516a6f93e0db8f174aea2563d3e7df20ef
 ARG TARGETOS
 ARG TARGETARCH
 
@@ -59,8 +62,15 @@ RUN set -x \
 RUN set -x \
     && apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gnupg tini \
     && apt-get clean && rm -rf /var/lib/apt/lists/* \
-    && curl --fail --retry 4 --retry-all-errors -L "https://github.com/prodrigestivill/go-cron/releases/download/${GOCRONVER}/go-cron-${TARGETOS}-${TARGETARCH}.gz" -o /usr/local/bin/go-cron.gz \
-    && gunzip /usr/local/bin/go-cron.gz && chmod a+x /usr/local/bin/go-cron
+    && case "${TARGETARCH}" in \
+         amd64) GOCRON_SHA256="${GOCRON_SHA256_AMD64}" ;; \
+         arm64) GOCRON_SHA256="${GOCRON_SHA256_ARM64}" ;; \
+         *) echo "No go-cron checksum for ${TARGETARCH}" >&2; exit 1 ;; \
+       esac \
+    && curl --fail --retry 4 --retry-all-errors -L "https://github.com/prodrigestivill/go-cron/releases/download/${GOCRONVER}/go-cron-${TARGETOS}-${TARGETARCH}-static.gz" -o /usr/local/bin/go-cron.gz \
+    && gunzip /usr/local/bin/go-cron.gz \
+    && echo "${GOCRON_SHA256}  /usr/local/bin/go-cron" | sha256sum -c - \
+    && chmod a+x /usr/local/bin/go-cron
 
 # Environment Variables
 ENV POSTGRES_DB="" \
