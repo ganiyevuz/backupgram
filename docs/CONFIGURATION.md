@@ -51,7 +51,9 @@ precedence over the plain variable.
 > **Names with spaces.** `POSTGRES_DB`, `POSTGRES_DB_INCLUDE` and `POSTGRES_DB_EXCLUDE`
 > take such a name as it is: `POSTGRES_DB="mydb,my shop"`. An entry with spaces that is
 > not the name of a database on the server (or, for `POSTGRES_DB_INCLUDE`, a pattern that
-> matches one) is read as several names, with a log note.
+> matches one) is read as several names, with a log note. When `my shop` exists and so
+> does `my`, the entry `my shop` stands for both, with a warning: to leave `my` out of
+> `POSTGRES_DB_EXCLUDE`'s reach, narrow with `POSTGRES_DB_INCLUDE` instead.
 > The patterns are matched in Bash, never put into SQL.
 
 > The local `pg_dump` client major version must match the server. Pick the image

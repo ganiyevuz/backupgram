@@ -12,7 +12,9 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
 - Databases with a space in their name: auto-discovery split `my shop` into `my` and
   `shop`, so it was not backed up. `POSTGRES_DB`, `POSTGRES_DB_INCLUDE` and
   `POSTGRES_DB_EXCLUDE` now take such a name too, and the metrics report it. A
-  space-separated list still works.
+  space-separated list still works; when `my shop` and `my` both exist, the entry
+  `my shop` stands for both, with a warning.
+- Auto-discovery no longer skips a database with `|` in its name.
 - The `❌ Failed:` line was cut short when a failed database had a quote in its name.
 
 ## [2026.12.0] - 2026-12-24

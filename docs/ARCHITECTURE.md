@@ -349,11 +349,11 @@ listing taken after the uploads and the pruning:
 ```
 result <ok|failed> <unix time finished>
 databases <n>                                      # the databases with a dump in last/
-newest <db> <stamp unix time> <bytes> <key>        # one per database with a dump in last/
-newest <db> 0 0 -                                  # ... when the bucket holds none of its dumps
+newest/<stamp unix time>/<bytes>/<db>/<key>        # one per database with a dump in last/
+newest/0/0/<db>/-                                  # ... when the bucket holds none of its dumps
 ```
 
-The fields of a `newest` line are separated by tabs (a database name may hold spaces).
+The fields of a `newest` line are separated by `/`, which a backed-up name never holds.
 There are no `newest` lines when that final listing failed. The `databases` line is a
 local count, written whenever `last/` was read (also after a failed listing or at the
 time limit). A sync that finds no dump there warns (`⚠️ off-site prune skipped: …`, or

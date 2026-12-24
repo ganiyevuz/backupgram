@@ -30,26 +30,52 @@ name_selected() {
   return 1
 }
 
-# Sets NAME_LIST (an array) from LIST, one entry per line. An entry with spaces is one name
-# when a database is called that (KNOWN, KIND: see known_name); otherwise it is several names,
-# as these settings also take a space-separated list. SETTING is named in the message.
+# Adds the names that NAME_LIST does not hold yet.
+add_names() {
+  local name
+  for name in "$@"; do
+    if ! name_selected "${name}" name "${NAME_LIST[@]}"; then
+      NAME_LIST+=("${name}")
+    fi
+  done
+}
+
+# Sets NAME_LIST (an array) from LIST, one entry per line. An entry with spaces can be one
+# name or several (these settings also take a space-separated list), so it is read both
+# ways: whoever may create a database must not change what the other words select. The whole
+# entry counts when a database is called that (KNOWN, KIND: see known_name), and then its
+# words only when they are databases too. SETTING is named in the messages.
 split_name_list() {
-  local setting="$1" kind="$2" list="$3" known="$4" entry words
+  local setting="$1" kind="$2" list="$3" known="$4" entry word words found
   NAME_LIST=()
   while IFS= read -r entry; do
     entry="${entry#"${entry%%[![:space:]]*}"}"
     entry="${entry%"${entry##*[![:space:]]}"}"
     [ -n "${entry}" ] || continue
-    if [[ "${entry}" != *[[:space:]]* ]] || known_name "${entry}" "${kind}" "${known}"; then
-      NAME_LIST+=("${entry}")
+    if [[ "${entry}" != *[[:space:]]* ]]; then
+      add_names "${entry}"
       continue
     fi
-    echo "ℹ️ ${setting}: no database is called \"${entry}\"; read as separate names."
     set -f
     # shellcheck disable=SC2206
     words=(${entry})
     set +f
-    NAME_LIST+=("${words[@]}")
+    if ! known_name "${entry}" "${kind}" "${known}"; then
+      echo "ℹ️ ${setting}: no database is called \"${entry}\"; read as separate names."
+      add_names "${words[@]}"
+      continue
+    fi
+    add_names "${entry}"
+    found=()
+    for word in "${words[@]}"; do
+      if known_name "${word}" "${kind}" "${known}"; then
+        found+=("${word}")
+      fi
+    done
+    if [ "${#found[@]}" -gt 0 ]; then
+      echo "⚠️ ${setting}: \"${entry}\" is a database, and so is $(join_names "${found[@]}"): all of them are taken." >&2
+      add_names "${found[@]}"
+    fi
   done <<< "${list}"
 }
 
@@ -76,10 +102,11 @@ discover_databases() {
   DISCOVER_SKIPPED=()
   echo "🔍 Auto-discovering databases..."
   # Constant SQL: include/exclude are applied in Bash, so user text never reaches SQL. The
-  # name comes last, so nothing in it can be taken for the privilege.
+  # name comes last, so nothing in it can be taken for the privilege; one with a line break
+  # (it cannot be backed up) stays on its line, and its dump fails.
   # `|| exit 1` keeps a psql failure away from the ERR trap the $(…) inherits (set -E).
   if ! listing=$(psql -X -d postgres -tA -F '|' -c \
-    "SELECT has_database_privilege(datname, 'CONNECT'), datname FROM pg_database WHERE datallowconn AND NOT datistemplate AND datname <> 'postgres' ORDER BY datname" || exit 1); then
+    "SELECT has_database_privilege(datname, 'CONNECT'), replace(datname, chr(10), ' ') FROM pg_database WHERE datallowconn AND NOT datistemplate AND datname <> 'postgres' ORDER BY datname" || exit 1); then
     echo "❌ Error: database auto-discovery query failed. Aborting." >&2
     return 1
   fi

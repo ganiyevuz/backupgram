@@ -50,7 +50,7 @@ func TestRunSyncCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(string(raw), "result ok ") || !strings.Contains(string(raw), "\nnewest\tdb\t") {
+	if !strings.HasPrefix(string(raw), "result ok ") || !strings.Contains(string(raw), "\nnewest/") {
 		t.Errorf("status after a good sync = %q", raw)
 	}
 
@@ -121,8 +121,8 @@ func TestRunSyncCommandNewestLines(t *testing.T) {
 	}
 	want := "result ok 1795521600\n" +
 		"databases 2\n" +
-		"newest\tdb\t1795406400\t10\tp/db/db-20261123-040000.dump.gpg\n" +
-		"newest\tplain\t0\t0\t-\n"
+		"newest/1795406400/10/db/p/db/db-20261123-040000.dump.gpg\n" +
+		"newest/0/0/plain/-\n"
 	if string(raw) != want {
 		t.Errorf("status =\n%s\nwant\n%s", raw, want)
 	}

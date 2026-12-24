@@ -1295,11 +1295,11 @@ scenario_lookalike_names() {
 # metrics (local and off-site) and both restores. A space-separated list is still a list.
 scenario_names_with_spaces() {
   fresh_backup_dir
-  local db names=("my shop" my "p|t" " lead" "it's a/b" "new shop")
+  local db names=("my shop" my "p|t" " lead" $'my\t99\t5' "it's a/b" "new shop")
   for db in "${names[@]}"; do
     psql_su -d postgres -c "DROP DATABASE IF EXISTS \"${db}\" WITH (FORCE)"
   done
-  for db in "${names[@]:0:5}"; do
+  for db in "${names[@]:0:6}"; do
     psql_su -d postgres -c "CREATE DATABASE \"${db}\""
   done
   psql_su -d "dbname='my shop'" -c "CREATE TABLE space_probe AS SELECT 7 AS i"
@@ -1308,7 +1308,7 @@ scenario_names_with_spaces() {
   s3_env
   METRICS_ENABLE="TRUE" S3_ALLOW_UNENCRYPTED="TRUE" POSTGRES_DB_INCLUDE='my*,p|t, it*,?lead' run_backup
   expect_rc 1 "a run with one name that holds a slash"
-  expect_out '4 succeeded, 1 failed, 0 skipped'
+  expect_out '5 succeeded, 1 failed, 0 skipped'
   expect_out "❌ Failed: \"it's a/b\""
   for db in "my shop" my "p|t" " lead"; do
     only_file "${BACKUP_DIR}/last" "${db}-[0-9]*.sql.gz" >/dev/null
@@ -1316,6 +1316,7 @@ scenario_names_with_spaces() {
     grep "backup_success{.*database=\"${db}\"} 1$" "${BACKUP_DIR}/.metrics.prom" >/dev/null || fail "'${db}' is not reported as a success"
     grep "offsite_last_size_bytes{.*database=\"${db}\"} [1-9]" "${BACKUP_DIR}/.metrics.prom" >/dev/null || fail "'${db}' is missing from the off-site metrics"
   done
+  [ "$(grep -c 'offsite_last_size_bytes{.*database="my"}' "${BACKUP_DIR}/.metrics.prom")" = "1" ] || fail "a name with tabs passes for my"
   promtool check metrics < "${BACKUP_DIR}/.metrics.prom" || fail "promtool rejects the metrics"
 
   bash "${RESTORE_SH}" "$(only_file "${BACKUP_DIR}/last" 'my shop-[0-9]*.sql.gz')" "new shop" < /dev/null
@@ -1325,17 +1326,21 @@ scenario_names_with_spaces() {
   [ "$(psql_su -d "dbname='new shop'" -tAc 'SELECT i FROM space_probe')" = "7" ] || fail "my shop was not restored from S3"
   unset S3_BUCKET
 
-  # Excluding "my shop" leaves my alone.
+  # Two readings ("my shop", or my and shop): both count, so a new database "my shop" never
+  # changes what the word my selects or excludes.
   fresh_backup_dir
-  POSTGRES_DB_INCLUDE="my*" POSTGRES_DB_EXCLUDE="database,my shop" run_backup
+  POSTGRES_DB_INCLUDE="my,my shop,p|t" POSTGRES_DB_EXCLUDE="my shop" run_backup
   expect_rc 0 "exclude a name with a space"
-  expect_out "Auto-discovered 1 database(s): my"
+  expect_out '⚠️ POSTGRES_DB_EXCLUDE: "my shop" is a database, and so is my: all of them are taken.'
+  expect_out "Auto-discovered 1 database(s): p|t"
 
   export POSTGRES_DB_AUTODISCOVER="FALSE"
   fresh_backup_dir
   POSTGRES_DB="my shop, database" run_backup
   expect_rc 0 "POSTGRES_DB with a name that holds a space"
+  expect_out "3 succeeded, 0 failed"
   only_file "${BACKUP_DIR}/last" 'my shop-[0-9]*.sql.gz' >/dev/null
+  only_file "${BACKUP_DIR}/last" 'my-[0-9]*.sql.gz' >/dev/null
   only_file "${BACKUP_DIR}/last" 'database-[0-9]*.sql.gz' >/dev/null
   fresh_backup_dir
   POSTGRES_DB="my database" run_backup

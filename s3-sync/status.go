@@ -12,9 +12,9 @@ import (
 //
 //	result <ok|failed> <unix time finished>
 //	databases <n>                                 (the live databases; no line when databases < 0, unknown)
-//	newest <db> <stamp unix time> <bytes> <key>   (one per entry of newest; "0 0 -" for an empty Key)
+//	newest/<stamp unix time>/<bytes>/<db>/<key>   (one per entry of newest; 0, 0 and "-" for an empty Key)
 //
-// The fields of a newest line are separated by tabs: a database name may hold spaces.
+// A database name may hold spaces and tabs, never a slash; the key is the rest of the line.
 func WriteStatus(path string, ok bool, finished time.Time, databases int, newest []RemoteObject) error {
 	result := "failed"
 	if ok {
@@ -27,10 +27,10 @@ func WriteStatus(path string, ok bool, finished time.Time, databases int, newest
 	}
 	for _, o := range newest {
 		if o.Key == "" {
-			fmt.Fprintf(&b, "newest\t%s\t0\t0\t-\n", o.DB)
+			fmt.Fprintf(&b, "newest/0/0/%s/-\n", o.DB)
 			continue
 		}
-		fmt.Fprintf(&b, "newest\t%s\t%d\t%d\t%s\n", o.DB, o.Stamp.Unix(), o.Size, o.Key)
+		fmt.Fprintf(&b, "newest/%d/%d/%s/%s\n", o.Stamp.Unix(), o.Size, o.DB, o.Key)
 	}
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, []byte(b.String()), 0o644); err != nil {
