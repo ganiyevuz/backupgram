@@ -2,6 +2,10 @@ package config
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 
 	"backupgram/httpx"
@@ -58,17 +62,74 @@ func TestValidatePatchRefusesUnsafeValues(t *testing.T) {
 	}
 }
 
-// A saved value that would be refused today is reported and left alone.
-func TestInvalidOverridesAreKept(t *testing.T) {
+// A saved value that would be refused today is reported and not used.
+func TestInvalidOverridesAreIgnored(t *testing.T) {
 	withBackupDir(t)
 	if err := saveOverrides(map[string]string{"POSTGRES_EXTRA_OPTS": "--role=x", "BACKUP_KEEP_DAYS": "5"}); err != nil {
 		t.Fatal(err)
 	}
-	bad, err := InvalidOverrides()
+	_, bad, err := SavedOverrides()
 	if err != nil || len(bad) != 1 || bad[0] != "POSTGRES_EXTRA_OPTS" {
 		t.Errorf("got %v, %v; want only POSTGRES_EXTRA_OPTS", bad, err)
 	}
-	if got := Get("POSTGRES_EXTRA_OPTS"); got != "--role=x" {
-		t.Errorf("the saved value became %q", got)
+	if got := Get("POSTGRES_EXTRA_OPTS"); got != "" {
+		t.Errorf("the refused value is in use: %q", got)
+	}
+}
+
+// What the scripts read: only what a PATCH would accept, whatever the file holds.
+func TestWriteOverrides(t *testing.T) {
+	dir := withBackupDir(t)
+	write := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, ".api-overrides.json"), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out strings.Builder
+	if ignored, err := WriteOverrides(&out); err != nil || ignored != nil || out.String() != "" {
+		t.Errorf("without a file: %q, %v, %v", out.String(), ignored, err)
+	}
+
+	write(`{"POSTGRES_DB":"it's $(id),my shop","BACKUP_KEEP_DAYS":"14","POSTGRES_DB_EXCLUDE":"",
+		"BACKUP_KEEP_WEEKS":"a[$(id)]","POSTGRES_EXTRA_OPTS":"-f /x","PATH":"/evil",
+		"POSTGRES_DB_INCLUDE":"a\u0000PATH"}`)
+	ignored, err := WriteOverrides(&out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "BACKUP_KEEP_DAYS\x0014\x00POSTGRES_DB\x00it's $(id),my shop\x00POSTGRES_DB_EXCLUDE\x00\x00"
+	if out.String() != want {
+		t.Errorf("got %q\nwant %q", out.String(), want)
+	}
+	if got := strings.Join(ignored, " "); got != "BACKUP_KEEP_WEEKS PATH POSTGRES_DB_INCLUDE POSTGRES_EXTRA_OPTS" {
+		t.Errorf("ignored %q", got)
+	}
+
+	out.Reset()
+	write("{bad")
+	if _, err := WriteOverrides(&out); err == nil || out.String() != "" {
+		t.Errorf("a damaged file: %q, %v; want an error and no output", out.String(), err)
+	}
+}
+
+// GET /config shows the value in use, not a saved one that is ignored.
+func TestEffectiveSkipsIgnoredOverrides(t *testing.T) {
+	withBackupDir(t)
+	t.Setenv("POSTGRES_EXTRA_OPTS", "-Z1")
+	if err := saveOverrides(map[string]string{"POSTGRES_EXTRA_OPTS": "--role=x", "BACKUP_KEEP_DAYS": "5"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Effective()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]map[string]any{
+		"POSTGRES_EXTRA_OPTS": {"value": "-Z1", "source": "base"},
+		"BACKUP_KEEP_DAYS":    {"value": "5", "source": "override"},
+	} {
+		if !reflect.DeepEqual(got[key], want) {
+			t.Errorf("%s: got %v, want %v", key, got[key], want)
+		}
 	}
 }

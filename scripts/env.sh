@@ -7,14 +7,11 @@ S3_KEEP_DAYS="${S3_KEEP_DAYS:-${BACKUP_KEEP_DAYS:-7}}"
 S3_KEEP_WEEKS="${S3_KEEP_WEEKS:-${BACKUP_KEEP_WEEKS:-4}}"
 S3_KEEP_MONTHS="${S3_KEEP_MONTHS:-${BACKUP_KEEP_MONTHS:-6}}"
 
-# Apply runtime config overrides written by the REST API (if present). These are
-# 'export KEY=...' lines, so sourcing makes them visible to backup.sh, restore.sh,
-# and the run-parts hooks. Values are single-quote-escaped by the API.
-_API_OVERRIDES="${BACKUP_DIR:-/backups}/.api-overrides.env"
-if [ -f "${_API_OVERRIDES}" ]; then
-  # shellcheck disable=SC1090
-  . "${_API_OVERRIDES}"
-fi
+# Apply runtime config overrides saved by the REST API (if present); exported, so
+# backup.sh, restore.sh and the run-parts hooks see them.
+# shellcheck source=scripts/lib/overrides.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib/overrides.sh"
+load_api_overrides
 
 # Pre-validate the environment
 if [ "${POSTGRES_DB_AUTODISCOVER}" != "TRUE" ] && [ -z "${POSTGRES_DB}" ] && [ -z "${POSTGRES_DB_FILE}" ]; then

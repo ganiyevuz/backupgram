@@ -717,13 +717,14 @@ scenario_s3_settings_validated() {
     fi
   done
   head -c 2048 /dev/urandom > "${BACKUP_DIR}/daily/database-${old}.dump.gpg"
-  printf "export BACKUP_KEEP_DAYS='0'\n" > "${BACKUP_DIR}/.api-overrides.env"
+  printf '{"BACKUP_KEEP_DAYS":"0"}' > "${BACKUP_DIR}/.api-overrides.json"
   sleep 1
-  POSTGRES_EXTRA_OPTS="-Fc" BACKUP_SUFFIX=".dump" BACKUP_ENCRYPTION_KEY="k" run_backup
+  REST_API_ENABLE=TRUE REST_API_TOKEN=t \
+    POSTGRES_EXTRA_OPTS="-Fc" BACKUP_SUFFIX=".dump" BACKUP_ENCRYPTION_KEY="k" run_backup
   expect_rc 0 "a run with BACKUP_KEEP_DAYS=0 set through the REST API"
   grep -qxF "test/database/database-${old}.dump.gpg" <<< "$(s3_keys)" \
     || fail "S3_KEEP_DAYS followed the REST API's BACKUP_KEEP_DAYS:\n$(s3_keys)"
-  rm -f "${BACKUP_DIR}/.api-overrides.env"
+  rm -f "${BACKUP_DIR}/.api-overrides.json"
 }
 
 # A setting that breaks after startup (a secret file gone after a rotation) turns the off-site
@@ -1635,6 +1636,46 @@ scenario_telegram_smart_routing() {
 
   psql_su -d postgres -c "DROP DATABASE smart_src WITH (FORCE)"
   rm -rf "${shims}"
+}
+
+# The settings saved by the REST API are read as data, only while the API is on, and only
+# those it would accept: write access to BACKUP_DIR never runs a command.
+scenario_saved_api_settings() {
+  fresh_backup_dir
+  local probe
+  probe="$(mktemp -d)"
+  export POSTGRES_DB="database" POSTGRES_EXTRA_OPTS="-Z1" BACKUP_SUFFIX=".sql.gz" REST_API_TOKEN="t"
+  printf 'touch "%s/env"\n' "${probe}" > "${BACKUP_DIR}/.api-overrides.env"
+  # Two valid settings, one that is a command in bash arithmetic, one that writes a file, and
+  # a key the API does not have.
+  cat > "${BACKUP_DIR}/.api-overrides.json" <<EOF
+{"POSTGRES_DB_EXCLUDE":"\$(touch ${probe}/quoted)","POSTGRES_EXCLUDE_TABLES":"saved_marker",
+ "BACKUP_KEEP_WEEKS":"a[\$(touch ${probe}/arith)]","POSTGRES_EXTRA_OPTS":"-f ${probe}/file",
+ "HOOKS_DIR":"${probe}"}
+EOF
+  REST_API_ENABLE="TRUE" run_backup
+  expect_rc 0 "a run with the REST API on"
+  expect_out "Excluding tables: saved_marker"
+  expect_out '"BACKUP_KEEP_WEEKS" ignored'
+  expect_out '"POSTGRES_EXTRA_OPTS" ignored'
+  expect_out '"HOOKS_DIR" ignored'
+  expect_count "${BACKUP_DIR}/last" "database-latest.sql.gz" 1
+
+  REST_API_ENABLE="FALSE" run_backup
+  expect_rc 0 "a run with the REST API off"
+  expect_out "ℹ️ The settings saved through the REST API are ignored"
+  expect_no_out "saved_marker"
+
+  # The health check reads them too; its own result does not matter here.
+  REST_API_ENABLE="TRUE" bash "${REPO_DIR}/scripts/healthcheck.sh" >/dev/null 2>&1 || true
+
+  # A file that cannot be read changes nothing.
+  echo '{bad' > "${BACKUP_DIR}/.api-overrides.json"
+  REST_API_ENABLE="TRUE" run_backup
+  expect_rc 0 "a run with a damaged settings file"
+  expect_out "⚠️ The settings saved through the REST API are not used"
+
+  expect_count "${probe}" "*" 0
 }
 
 main() {

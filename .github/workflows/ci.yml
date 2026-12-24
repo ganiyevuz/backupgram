@@ -145,11 +145,13 @@ jobs:
           sudo chmod a+x /usr/local/bin/go-cron
           tini --version
 
-      - name: Start the S3 test server (RustFS) and build s3-sync
+      - name: Start the S3 test server (RustFS) and build s3-sync and backupgram-api
         run: |
           docker run -d --name s3 -p 9000:9000 \
             -e RUSTFS_ACCESS_KEY=testkey -e RUSTFS_SECRET_KEY=testsecret123 rustfs/rustfs:1.0.0
           go build -C s3-sync -o /usr/local/bin/s3-sync .
+          # env.sh reads the saved API settings through it
+          go build -C rest-api -o /usr/local/bin/backupgram-api .
           for i in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:9000/health && break; sleep 1; done
           curl -sf -o /dev/null http://127.0.0.1:9000/health
 
@@ -294,6 +296,9 @@ jobs:
       - name: "Scenario: database names with spaces"
         run: bash tests/scenarios.sh names_with_spaces
 
+      - name: "Scenario: saved REST API settings are data, never run"
+        run: bash tests/scenarios.sh saved_api_settings
+
       - name: "Scenario: the webhook hook never prints its URL"
         run: bash tests/scenarios.sh webhook_hides_url
 
@@ -386,7 +391,7 @@ jobs:
           curl -s "${AUTH[@]}" localhost:8099/backups | grep -q '"name"'
           # config PATCH writes the override file
           curl -s "${AUTH[@]}" -X PATCH localhost:8099/config -d '{"BACKUP_KEEP_DAYS":"14"}' | grep -q '"BACKUP_KEEP_DAYS"'
-          grep -q "export BACKUP_KEEP_DAYS='14'" "$BACKUP_DIR/.api-overrides.env"
+          grep -q '"BACKUP_KEEP_DAYS":"14"' "$BACKUP_DIR/.api-overrides.json"
           # blocked key rejected
           test "$(curl -s -o /dev/null -w '%{http_code}' "${AUTH[@]}" -X PATCH localhost:8099/config -d '{"POSTGRES_PASSWORD":"x"}')" = "403"
           echo "✅ REST API integration passed"

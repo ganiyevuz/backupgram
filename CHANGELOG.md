@@ -8,6 +8,20 @@ are tagged separately using CalVer (`YYYY.M.PATCH`).
 
 ## [Unreleased]
 
+### Security
+- Backups, restores and health checks no longer run a file from the backup folder. The
+  settings saved through the REST API (`.api-overrides.env`) were executed as a shell script,
+  even with the REST API off, so write access to the folder meant running commands in the
+  container. They are now read as data from `.api-overrides.json`.
+
+### Changed
+- Settings saved through the REST API apply only while `REST_API_ENABLE=TRUE`. If you saved
+  some and then turned the API off, move them to the container's environment before you
+  update; until then each run logs that they are ignored.
+- A saved REST API setting that the API would refuse now is ignored, with a warning in every
+  run, instead of staying in force: the container's own setting is used. This can concern a
+  `POSTGRES_EXTRA_OPTS` saved before 2026.12.0; `GET /config` shows the value in use.
+
 ## [2026.12.1] - 2026-12-24
 
 ### Fixed

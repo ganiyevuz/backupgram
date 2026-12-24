@@ -113,7 +113,9 @@ supervisor kills go-cron and exits.
 `backup.sh` sources its helpers from `scripts/lib/`: `layout.sh` (folders, links,
 retention), `dump.sh` (format detection, streaming dump, verification),
 `discover.sh` (database discovery), `rls_guard.sh` (row-level security checks),
-`metrics.sh` (Prometheus output) and `s3.sh` (off-site copies).
+`metrics.sh` (Prometheus output) and `s3.sh` (off-site copies). `env.sh` and
+`healthcheck.sh` source `overrides.sh`, which loads the settings saved through the REST API
+with `backupgram-api overrides` (read as data, never run).
 
 **`env.sh` is dual-purpose and central:**
 

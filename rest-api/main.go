@@ -87,29 +87,62 @@ func newHTTPServer(addr string, h http.Handler) *http.Server {
 	}
 }
 
+// printOverrides is `backupgram-api overrides`: the scripts read the saved API settings
+// through it. Names it ignored go to stderr, quoted: they come from a file others may write.
+func printOverrides() int {
+	ignored, err := config.WriteOverrides(os.Stdout)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "⚠️ could not read the saved API settings: %v\n", err)
+		return 1
+	}
+	for _, key := range ignored {
+		fmt.Fprintf(os.Stderr, "⚠️ saved API setting %q ignored: the API does not accept it. The container's own setting is used.\n", key)
+	}
+	return 0
+}
+
+// startSchedule is the schedule at startup. The saved overrides count only while the REST
+// API is on, as in scripts/lib/overrides.sh.
+func startSchedule(rest bool) string {
+	schedule := os.Getenv("SCHEDULE")
+	if rest {
+		schedule = config.Get("SCHEDULE")
+	}
+	if schedule == "" {
+		return "@daily"
+	}
+	return schedule
+}
+
+// checkOverrides cleans up the saved overrides at startup and logs those not in use.
+func checkOverrides() {
+	dropped, err := config.DropBlockedOverrides()
+	if err != nil {
+		log.Printf("⚠️ could not check the saved API overrides: %v", err)
+	} else if len(dropped) > 0 {
+		log.Printf("⚠️ dropped saved API overrides that can no longer be set over the API: %q (set them in the container's environment)", dropped)
+	}
+
+	if _, ignored, err := config.SavedOverrides(); err == nil && len(ignored) > 0 {
+		log.Printf("⚠️ saved API overrides hold values the API does not accept, ignored: %q (PATCH or DELETE them)", ignored)
+	}
+}
+
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "overrides" {
+		os.Exit(printOverrides())
+	}
+
 	m, err := startup()
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	dropped, err := config.DropBlockedOverrides()
-	if err != nil {
-		log.Printf("⚠️ could not check the saved API overrides: %v", err)
-	} else if len(dropped) > 0 {
-		log.Printf("⚠️ dropped saved API overrides that can no longer be set over the API: %s (set them in the container's environment)", strings.Join(dropped, ", "))
+	if m.rest {
+		checkOverrides()
 	}
 
-	if bad, err := config.InvalidOverrides(); err == nil && len(bad) > 0 {
-		log.Printf("⚠️ saved API overrides hold values the API no longer accepts, still in use: %s (check them, then PATCH or DELETE them)", strings.Join(bad, ", "))
-	}
-
-	schedule := config.Get("SCHEDULE")
-	if schedule == "" {
-		schedule = "@daily"
-	}
-
-	sup := supervisor.NewSupervisor(gocronBin(), gocronArgs(schedule, true))
+	sup := supervisor.NewSupervisor(gocronBin(), gocronArgs(startSchedule(m.rest), true))
 	if err := sup.Start(); err != nil {
 		log.Fatalf("failed to start scheduler: %v", err)
 	}

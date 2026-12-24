@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 )
@@ -141,18 +142,36 @@ func validateDumpOpts(s string) error {
 	return nil
 }
 
-// InvalidOverrides returns the saved overrides whose value would be refused today. They
-// stay in force: dropping one could silently change what is backed up.
-func InvalidOverrides() ([]string, error) {
+// SavedOverrides splits the saved overrides into those the API would accept today, which
+// are in use, and the sorted names of the others, which are ignored. The file lies in the
+// backup folder, where others may be able to write, so its content is checked like a request.
+func SavedOverrides() (valid map[string]string, ignored []string, err error) {
 	cur, err := loadOverrides()
+	if err != nil {
+		return nil, nil, err
+	}
+	valid = map[string]string{}
+	for _, k := range sortedKeys(cur) {
+		if checkOverride(k, cur[k]) != nil {
+			ignored = append(ignored, k)
+			continue
+		}
+		valid[k] = cur[k]
+	}
+	return valid, ignored, nil
+}
+
+// WriteOverrides prints the saved overrides in use as KEY NUL VALUE NUL, for the scripts
+// (scripts/lib/overrides.sh). No value holds a NUL: control characters are refused.
+func WriteOverrides(w io.Writer) (ignored []string, err error) {
+	valid, ignored, err := SavedOverrides()
 	if err != nil {
 		return nil, err
 	}
-	var bad []string
-	for _, k := range sortedKeys(cur) {
-		if spec, ok := mutableKeys[k]; ok && spec.validate(cur[k]) != nil {
-			bad = append(bad, k)
-		}
+	var b strings.Builder
+	for _, k := range sortedKeys(valid) {
+		b.WriteString(k + "\x00" + valid[k] + "\x00")
 	}
-	return bad, nil
+	_, err = io.WriteString(w, b.String())
+	return ignored, err
 }

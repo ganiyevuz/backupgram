@@ -159,8 +159,8 @@ func TestTokenURLAndCurlOptionsAreBlocked(t *testing.T) {
 	}
 }
 
-// An override saved by a version that still allowed its key leaves both files: the scripts
-// source the shell one as it is. The others stay.
+// An override saved by a version that still allowed its key leaves both files. The others
+// stay.
 func TestDropBlockedOverrides(t *testing.T) {
 	dir := withBackupDir(t)
 	if dropped, err := DropBlockedOverrides(); err != nil || dropped != nil {

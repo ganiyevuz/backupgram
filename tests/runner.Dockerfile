@@ -7,6 +7,11 @@ RUN go mod download
 COPY s3-sync/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/s3-sync .
 
+FROM golang:1.27-alpine AS api
+WORKDIR /src
+COPY rest-api/ ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/backupgram-api .
+
 FROM postgres:${PG_MAJOR}
 ARG TARGETARCH
 ARG PROMETHEUS_VERSION=3.5.0
@@ -20,6 +25,7 @@ RUN apt-get update \
        | gunzip > /usr/local/bin/go-cron \
     && chmod a+x /usr/local/bin/go-cron
 COPY --from=s3sync /out/s3-sync /usr/local/bin/s3-sync
+COPY --from=api /out/backupgram-api /usr/local/bin/backupgram-api
 WORKDIR /work
 ENTRYPOINT []
 CMD ["sleep", "infinity"]

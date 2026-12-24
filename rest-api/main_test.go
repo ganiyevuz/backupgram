@@ -108,3 +108,27 @@ func TestStartupRESTNeedsToken(t *testing.T) {
 		t.Fatalf("got %+v err %v, want rest with token tok", m, err)
 	}
 }
+
+// A saved schedule counts only while the REST API is on, and only when the API would accept it.
+func TestStartSchedule(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("BACKUP_DIR", dir)
+	for _, tc := range []struct {
+		name, env, saved string
+		rest             bool
+		want             string
+	}{
+		{"API on", "@weekly", "@hourly", true, "@hourly"},
+		{"API off", "@weekly", "@hourly", false, "@weekly"},
+		{"API off, nothing in the environment", "", "@hourly", false, "@daily"},
+		{"a schedule the API refuses", "@weekly", "whenever", true, "@weekly"},
+	} {
+		t.Setenv("SCHEDULE", tc.env)
+		if err := os.WriteFile(filepath.Join(dir, ".api-overrides.json"), []byte(`{"SCHEDULE":"`+tc.saved+`"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := startSchedule(tc.rest); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

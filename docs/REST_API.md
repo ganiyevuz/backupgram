@@ -247,8 +247,16 @@ keys are masked — the `value` field is omitted entirely and only `set` and
 atomic (all-or-nothing): if any key is blocked the entire request is rejected
 with `403`. A `SCHEDULE` change takes effect immediately by restarting
 `go-cron` with the new expression. Overrides are written to
-`${BACKUP_DIR}/.api-overrides.env` and survive container restarts (as long as
+`${BACKUP_DIR}/.api-overrides.json` and survive container restarts (as long as
 the volume is mounted).
+
+The scripts read that file as data and never run it: only the keys below, with a value the
+API accepts, are used, and only while `REST_API_ENABLE=TRUE`. With the REST API off, the
+container's own settings apply, and each run logs that the saved ones are ignored; move
+those you want to keep to the container's environment. While the API is on, whoever can write to
+the backup folder can still change these settings, for example the Telegram chat, so give
+others read-only access.
+`.api-overrides.env` next to it is written only for a rollback to 2026.12.1 or older.
 
 `DELETE /config/{key}` removes one override, reverting that key to whatever
 the base environment provides.
@@ -297,8 +305,9 @@ files (`-f`, `--filter`), `--include-foreign-data`, abbreviated or combined opti
 in every key. Set those in the
 container's environment.
 
-An override that an older version saved and that would be refused now stays in force, and
-the container logs a warning naming it at startup.
+A saved override that the API would refuse now (for example one saved by an older version)
+is ignored: the container's own setting is used, and a warning names the key at startup and
+in every run.
 
 ### Blocked keys (always 403)
 

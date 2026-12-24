@@ -4,10 +4,11 @@
 
 STATUS_FILE="/tmp/backup_status"
 HEALTHCHECK_PORT="${HEALTHCHECK_PORT:-8080}"
-# Honor runtime overrides (e.g. BACKUP_MAX_AGE_HOURS) written by the REST API.
-_API_OVERRIDES="${BACKUP_DIR:-/backups}/.api-overrides.env"
-# shellcheck disable=SC1090
-[ -f "${_API_OVERRIDES}" ] && . "${_API_OVERRIDES}"
+# Honor runtime overrides (e.g. BACKUP_MAX_AGE_HOURS) saved by the REST API; the backup runs
+# report a setting that is ignored.
+# shellcheck source=scripts/lib/overrides.sh
+source "$(dirname "$(readlink -f "$0")")/lib/overrides.sh"
+load_api_overrides 2>/dev/null
 BACKUP_MAX_AGE_HOURS="${BACKUP_MAX_AGE_HOURS:-48}"
 
 # Check 1: go-cron is alive, and its last run did not fail. go-cron answers 200 when
